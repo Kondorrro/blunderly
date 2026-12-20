@@ -1,9 +1,16 @@
+import { AnalysisPage } from "./pages/AnalysisPage";
+
 function App() {
   return (
-    <main>
-      <h1>Blunderly</h1>
-      <p>Chess game analysis app skeleton powered by Stockfish.</p>
-    </main>
+    <div className="app-shell">
+      <header className="app-header">
+        <h1>Blunderly</h1>
+        <span className="app-subtitle">Chess analysis powered by Stockfish</span>
+      </header>
+      <main>
+        <AnalysisPage />
+      </main>
+    </div>
   );
 }
 

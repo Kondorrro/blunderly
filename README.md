@@ -44,17 +44,17 @@ Blunderly/
 
 ## Requirements
 
-- Python 3.11+ (locally installed: 3.12)
+- Python 3.11+ and [uv](https://docs.astral.sh/uv/) (locally installed: Python 3.12)
 - Node.js 18+ and npm
 - **Stockfish** engine binary (available in `PATH` or configured via `STOCKFISH_PATH`)
 
 ## Setup
 
 1. Copy `.env.example` to `.env` and adjust the settings (especially `STOCKFISH_PATH`).
-2. Install backend dependencies (e.g., inside a virtual environment created with `python3 -m venv .venv`):
+2. Install backend dependencies with `uv`:
    ```bash
    cd backend
-   pip install -e ".[dev]"
+   uv sync
    ```
 3. Install frontend dependencies:
    ```bash
@@ -67,7 +67,14 @@ Blunderly/
 Backend:
 ```bash
 cd backend
-uvicorn app.main:app --reload
+uv run uvicorn app.main:app --reload
+```
+
+Backend checks:
+```bash
+cd backend
+uv run pytest -v
+uv run ruff check .
 ```
 
 Frontend:
