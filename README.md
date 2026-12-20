@@ -1,0 +1,77 @@
+# Blunderly
+
+Web application for analyzing chess games using the **Stockfish** engine (UCI protocol).
+
+## Architecture
+
+- **Backend**: Python + FastAPI (HTTP API, PGN/FEN parsing, communication with the native Stockfish binary via UCI).
+- **Frontend**: React + TypeScript + Vite (user interface, chessboard, analysis panel).
+
+## Directory Structure
+
+```text
+Blunderly/
+├── .env.example
+├── .gitignore
+├── README.md
+├── backend/
+│   ├── pyproject.toml
+│   ├── app/
+│   │   ├── main.py          # FastAPI entry point
+│   │   ├── core/            # Application configuration
+│   │   ├── api/
+│   │   │   └── routes/      # REST API endpoints
+│   │   ├── engine/          # Stockfish UCI adapter
+│   │   ├── schemas/         # Pydantic models (request/response)
+│   │   └── services/        # Game analysis logic
+│   └── tests/               # Backend tests
+└── frontend/
+    ├── index.html
+    ├── package.json
+    ├── tsconfig*.json
+    ├── vite.config.ts
+    ├── public/
+    └── src/
+        ├── main.tsx
+        ├── App.tsx
+        ├── index.css
+        ├── api/             # HTTP client for the backend
+        ├── components/      # UI components
+        ├── hooks/           # React hooks
+        ├── pages/           # Application views
+        └── types/           # TypeScript types
+```
+
+## Requirements
+
+- Python 3.11+ (locally installed: 3.12)
+- Node.js 18+ and npm
+- **Stockfish** engine binary (available in `PATH` or configured via `STOCKFISH_PATH`)
+
+## Setup
+
+1. Copy `.env.example` to `.env` and adjust the settings (especially `STOCKFISH_PATH`).
+2. Install backend dependencies (e.g., inside a virtual environment created with `python3 -m venv .venv`):
+   ```bash
+   cd backend
+   pip install -e ".[dev]"
+   ```
+3. Install frontend dependencies:
+   ```bash
+   cd frontend
+   npm install
+   ```
+
+## Running Locally
+
+Backend:
+```bash
+cd backend
+uvicorn app.main:app --reload
+```
+
+Frontend:
+```bash
+cd frontend
+npm run dev
+```
