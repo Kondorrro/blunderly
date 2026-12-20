@@ -1,11 +1,15 @@
 import { useState, type FormEvent } from "react";
 
+import { PIECE_SETS, type PieceSetId } from "./pieceSets";
+
 interface BoardControlsProps {
   currentFen: string;
   sanMoves: string[];
   currentIndex: number;
   totalPositions: number;
   fenError: string | null;
+  pieceSet: PieceSetId;
+  onPieceSetChange: (pieceSet: PieceSetId) => void;
   onUndo: () => void;
   onRedo: () => void;
   onGoToMove: (index: number) => void;
@@ -20,6 +24,8 @@ export function BoardControls({
   currentIndex,
   totalPositions,
   fenError,
+  pieceSet,
+  onPieceSetChange,
   onUndo,
   onRedo,
   onGoToMove,
@@ -72,6 +78,20 @@ export function BoardControls({
         <button className="btn btn--danger" onClick={onReset}>
           Reset
         </button>
+        <label className="field field--inline piece-set-control">
+          <span>Pieces</span>
+          <select
+            value={pieceSet}
+            onChange={(event) => onPieceSetChange(event.target.value as PieceSetId)}
+            aria-label="Chess piece set"
+          >
+            {PIECE_SETS.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       <section className="card">

@@ -1,11 +1,35 @@
+import { useState } from "react";
+
 import { AnalysisPanel } from "../components/AnalysisPanel";
 import { BoardControls } from "../components/BoardControls";
 import { ChessBoardView } from "../components/ChessBoardView";
 import { EvalBar } from "../components/EvalBar";
+import { DEFAULT_PIECE_SET, isPieceSetId, type PieceSetId } from "../components/pieceSets";
 import { useChessAnalysis } from "../hooks/useChessAnalysis";
+
+const PIECE_SET_STORAGE_KEY = "blunderly.pieceSet";
+
+function readInitialPieceSet(): PieceSetId {
+  try {
+    const stored = window.localStorage.getItem(PIECE_SET_STORAGE_KEY);
+    return isPieceSetId(stored) ? stored : DEFAULT_PIECE_SET;
+  } catch {
+    return DEFAULT_PIECE_SET;
+  }
+}
 
 export function AnalysisPage() {
   const chess = useChessAnalysis();
+  const [pieceSet, setPieceSet] = useState<PieceSetId>(readInitialPieceSet);
+
+  const handlePieceSetChange = (nextSet: PieceSetId) => {
+    setPieceSet(nextSet);
+    try {
+      window.localStorage.setItem(PIECE_SET_STORAGE_KEY, nextSet);
+    } catch {
+      // Ignore storage errors (e.g., restricted browsing mode).
+    }
+  };
 
   return (
     <div className="analysis-layout">
@@ -20,6 +44,7 @@ export function AnalysisPage() {
           fen={chess.currentFen}
           orientation={chess.orientation}
           arrows={chess.bestMoveArrows}
+          pieceSet={pieceSet}
           onMove={chess.makeMove}
         />
       </div>
@@ -45,6 +70,8 @@ export function AnalysisPage() {
           currentIndex={chess.currentIndex}
           totalPositions={chess.totalPositions}
           fenError={chess.fenError}
+          pieceSet={pieceSet}
+          onPieceSetChange={handlePieceSetChange}
           onUndo={chess.undoMove}
           onRedo={chess.redoMove}
           onGoToMove={chess.goToMove}

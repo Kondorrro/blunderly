@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Chessboard } from "react-chessboard";
 import type {
   Arrow,
@@ -7,14 +8,19 @@ import type {
 } from "react-chessboard/dist/chessboard/types";
 import type { PieceSymbol } from "chess.js";
 
+import { buildCustomPieces, type PieceSetId } from "./pieceSets";
+
 interface ChessBoardViewProps {
   fen: string;
   orientation: BoardOrientation;
   arrows: Arrow[];
+  pieceSet: PieceSetId;
   onMove: (sourceSquare: Square, targetSquare: Square, promotion?: PieceSymbol) => boolean;
 }
 
-export function ChessBoardView({ fen, orientation, arrows, onMove }: ChessBoardViewProps) {
+export function ChessBoardView({ fen, orientation, arrows, pieceSet, onMove }: ChessBoardViewProps) {
+  const customPieces = useMemo(() => buildCustomPieces(pieceSet), [pieceSet]);
+
   const handlePieceDrop = (sourceSquare: Square, targetSquare: Square): boolean => {
     return onMove(sourceSquare, targetSquare);
   };
@@ -39,6 +45,7 @@ export function ChessBoardView({ fen, orientation, arrows, onMove }: ChessBoardV
         boardOrientation={orientation}
         onPieceDrop={handlePieceDrop}
         onPromotionPieceSelect={handlePromotionPieceSelect}
+        customPieces={customPieces}
         customArrows={arrows}
         customLightSquareStyle={{ backgroundColor: "#eeeed2" }}
         customDarkSquareStyle={{ backgroundColor: "#769656" }}
