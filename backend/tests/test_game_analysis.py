@@ -7,7 +7,15 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.engine.stockfish import EngineLine, EngineUnavailableError, StockfishEngine
 from app.main import create_app
-from app.services.game_analysis import classify_move, cp_to_win_percent, move_accuracy
+from app.services.game_analysis import (
+    MAX_PLIES,
+    InvalidPgnError,
+    analyze_pgn_game,
+    classify_move,
+    cp_to_win_percent,
+    move_accuracy,
+    score_to_white_cp,
+)
 
 FOOLS_MATE_PGN = """
 [Event "Casual Game"]
@@ -32,8 +40,10 @@ class _SequenceEngine(StockfishEngine):
         super().__init__(path="unused")
         self._evals = evals
         self._index = 0
+        self.calls: list[tuple[str, int, int]] = []
 
     def analyze(self, board: chess.Board, depth: int, multipv: int = 1) -> list[EngineLine]:
+        self.calls.append((board.fen(), depth, multipv))
         score_cp, score_mate, best_uci, best_san = self._evals[self._index]
         self._index += 1
         return [
@@ -66,6 +76,36 @@ def test_win_percent_and_accuracy_helpers() -> None:
     assert move_accuracy(25.0) < move_accuracy(5.0) < move_accuracy(0.0)
 
 
+@pytest.mark.parametrize(
+    ("score_cp", "score_mate", "turn", "expected"),
+    [
+        (125, None, chess.WHITE, 125.0),
+        (-125, None, chess.BLACK, -125.0),
+        (None, 3, chess.WHITE, 1000.0),
+        (None, -2, chess.BLACK, -1000.0),
+        (None, 0, chess.WHITE, -1000.0),
+        (None, 0, chess.BLACK, 1000.0),
+        (None, None, chess.WHITE, 0.0),
+    ],
+)
+def test_score_to_white_cp_handles_mate_and_missing_scores(
+    score_cp: int | None,
+    score_mate: int | None,
+    turn: chess.Color,
+    expected: float,
+) -> None:
+    assert score_to_white_cp(score_cp, score_mate, turn) == expected
+
+
+def test_classify_move_uses_inclusive_thresholds() -> None:
+    assert classify_move(0.5, is_best_move=False) == "best"
+    assert classify_move(2.0, is_best_move=False) == "excellent"
+    assert classify_move(5.0, is_best_move=False) == "good"
+    assert classify_move(10.0, is_best_move=False) == "inaccuracy"
+    assert classify_move(20.0, is_best_move=False) == "mistake"
+    assert classify_move(20.1, is_best_move=False) == "blunder"
+
+
 def test_analyze_game_rejects_empty_pgn() -> None:
     app = create_app(engine=_SequenceEngine([]))
     with TestClient(app) as client:
@@ -80,6 +120,70 @@ def test_analyze_game_rejects_pgn_without_moves() -> None:
         response = client.post("/api/analyze/game", json={"pgn": '[Event "Empty"] *'})
 
     assert response.status_code == 422
+
+
+def test_analyze_game_rejects_illegal_pgn_move() -> None:
+    app = create_app(engine=_SequenceEngine([]))
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/analyze/game",
+            json={"pgn": '[Event "Invalid"]\n\n1. e5 *'},
+        )
+
+    assert response.status_code == 422
+    assert "Invalid PGN" in response.json()["detail"]
+
+
+def test_analyze_game_respects_ply_limit_before_calling_engine() -> None:
+    engine = _SequenceEngine([])
+    repeated_knight_moves = " ".join(
+        f"{move_number}. Nf3 Nf6 Ng1 Ng8" for move_number in range(1, 51)
+    )
+    too_long_pgn = f'{repeated_knight_moves} 51. Nf3'
+
+    with pytest.raises(InvalidPgnError, match=str(MAX_PLIES)):
+        analyze_pgn_game(engine, too_long_pgn, depth=8)
+
+    assert engine.calls == []
+
+
+def test_analyze_game_preserves_nonstandard_initial_position_and_move_numbers() -> None:
+    pgn = """
+    [Event "Custom start"]
+    [SetUp "1"]
+    [FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]
+    [Result "*"]
+
+    1... e5 2. Nf3 *
+    """
+    engine = _SequenceEngine([(0, None, None, None)] * 3)
+
+    result = analyze_pgn_game(engine, pgn, depth=9)
+
+    assert result.initial_fen == chess.Board(
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+    ).fen()
+    assert [(move.move_number, move.color, move.san) for move in result.moves] == [
+        (1, "black", "e5"),
+        (2, "white", "Nf3"),
+    ]
+    assert len(engine.calls) == len(result.moves) + 1
+    assert all(call_depth == 9 and multipv == 1 for _, call_depth, multipv in engine.calls)
+
+
+def test_analyze_game_rejects_more_than_200_plies_via_api() -> None:
+    repeated_knight_moves = " ".join(
+        f"{move_number}. Nf3 Nf6 Ng1 Ng8" for move_number in range(1, 51)
+    )
+    app = create_app(engine=_SequenceEngine([]))
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/analyze/game",
+            json={"pgn": f"{repeated_knight_moves} 51. Nf3"},
+        )
+
+    assert response.status_code == 422
+    assert str(MAX_PLIES) in response.json()["detail"]
 
 
 def test_analyze_game_unavailable_engine_returns_503() -> None:
