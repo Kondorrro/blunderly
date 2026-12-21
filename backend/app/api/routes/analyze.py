@@ -5,7 +5,14 @@ from fastapi import APIRouter, HTTPException, Request, status
 
 from app.core.config import get_settings
 from app.engine.stockfish import EngineUnavailableError, StockfishEngine
-from app.schemas.analysis import AnalysisLine, AnalyzeRequest, AnalyzeResponse
+from app.schemas.analysis import (
+    AnalysisLine,
+    AnalyzeRequest,
+    AnalyzeResponse,
+    GameAnalyzeRequest,
+    GameAnalyzeResponse,
+)
+from app.services.game_analysis import InvalidPgnError, analyze_pgn_game
 
 router = APIRouter(tags=["analysis"])
 
@@ -56,3 +63,22 @@ async def analyze_position(payload: AnalyzeRequest, request: Request) -> Analyze
             for line in engine_lines
         ],
     )
+
+
+@router.post("/analyze/game", response_model=GameAnalyzeResponse)
+async def analyze_game(payload: GameAnalyzeRequest, request: Request) -> GameAnalyzeResponse:
+    """Analyze a full chess game provided in PGN notation."""
+    engine: StockfishEngine = request.app.state.engine
+
+    try:
+        return await asyncio.to_thread(analyze_pgn_game, engine, payload.pgn, payload.depth)
+    except InvalidPgnError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(exc),
+        ) from exc
+    except EngineUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc

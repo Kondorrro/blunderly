@@ -2,10 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type PieceSymbol } from "chess.js";
 import type { Arrow, BoardOrientation, Square } from "react-chessboard/dist/chessboard/types";
 
-import { analyzePosition } from "../api/analysis";
-import type { AnalysisLine, AnalyzeResponse, Side } from "../types/analysis";
+import { analyzeGame, analyzePosition } from "../api/analysis";
+import type {
+  AnalysisLine,
+  AnalyzeResponse,
+  AnalyzedMove,
+  GameAnalyzeResponse,
+  MoveClassification,
+  Side,
+} from "../types/analysis";
 
 const DEFAULT_DEPTH = 15;
+const DEFAULT_GAME_DEPTH = 12;
 const DEFAULT_MULTIPV = 2;
 const INITIAL_FEN = new Chess().fen();
 
@@ -34,7 +42,13 @@ export function useChessAnalysis() {
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [fenError, setFenError] = useState<string | null>(null);
 
+  const [gameDepth, setGameDepth] = useState<number>(DEFAULT_GAME_DEPTH);
+  const [gameAnalysis, setGameAnalysis] = useState<GameAnalyzeResponse | null>(null);
+  const [isAnalyzingGame, setIsAnalyzingGame] = useState<boolean>(false);
+  const [gameError, setGameError] = useState<string | null>(null);
+
   const abortControllerRef = useRef<AbortController | null>(null);
+  const gameAbortRef = useRef<AbortController | null>(null);
   const currentFen = fens[currentIndex];
 
   const status: GameStatus = useMemo(() => {
@@ -81,8 +95,9 @@ export function useChessAnalysis() {
     [currentFen, depth, multipv]
   );
 
+  // Keep the position analysis responsive while reviewing a pre-analyzed PGN game.
   useEffect(() => {
-    if (!autoAnalyze) {
+    if (!autoAnalyze || isAnalyzingGame) {
       return;
     }
     void runAnalysis(currentFen, depth, multipv);
@@ -90,7 +105,13 @@ export function useChessAnalysis() {
     return () => {
       abortControllerRef.current?.abort();
     };
-  }, [autoAnalyze, currentFen, depth, multipv, runAnalysis]);
+  }, [autoAnalyze, isAnalyzingGame, currentFen, depth, multipv, runAnalysis]);
+
+  useEffect(() => {
+    return () => {
+      gameAbortRef.current?.abort();
+    };
+  }, []);
 
   const makeMove = useCallback(
     (sourceSquare: Square, targetSquare: Square, promotion: PieceSymbol = "q"): boolean => {
@@ -110,6 +131,8 @@ export function useChessAnalysis() {
         setSanMoves(nextMoves);
         setCurrentIndex(nextFens.length - 1);
         setFenError(null);
+        setGameAnalysis(null);
+        setGameError(null);
         return true;
       } catch {
         return false;
@@ -135,6 +158,7 @@ export function useChessAnalysis() {
   );
 
   const resetBoard = useCallback(() => {
+    gameAbortRef.current?.abort();
     setFens([INITIAL_FEN]);
     setSanMoves([]);
     setCurrentIndex(0);
@@ -142,6 +166,9 @@ export function useChessAnalysis() {
     setAnalysis(null);
     setAnalyzedFen(null);
     setAnalysisError(null);
+    setGameAnalysis(null);
+    setGameError(null);
+    setIsAnalyzingGame(false);
   }, []);
 
   const loadFen = useCallback((rawFen: string): boolean => {
@@ -152,6 +179,7 @@ export function useChessAnalysis() {
     }
     try {
       const game = new Chess(trimmed);
+      gameAbortRef.current?.abort();
       setFens([game.fen()]);
       setSanMoves([]);
       setCurrentIndex(0);
@@ -159,6 +187,9 @@ export function useChessAnalysis() {
       setAnalysis(null);
       setAnalyzedFen(null);
       setAnalysisError(null);
+      setGameAnalysis(null);
+      setGameError(null);
+      setIsAnalyzingGame(false);
       return true;
     } catch {
       setFenError("Invalid FEN position.");
@@ -166,12 +197,103 @@ export function useChessAnalysis() {
     }
   }, []);
 
+  const analyzePgn = useCallback(
+    async (rawPgn: string, searchDepth = gameDepth): Promise<boolean> => {
+      const trimmed = rawPgn.trim();
+      if (!trimmed) {
+        setGameError("Please paste a PGN game first.");
+        return false;
+      }
+
+      abortControllerRef.current?.abort();
+      gameAbortRef.current?.abort();
+      const controller = new AbortController();
+      gameAbortRef.current = controller;
+
+      setGameAnalysis(null);
+      setIsAnalyzingGame(true);
+      setGameError(null);
+
+      try {
+        const result = await analyzeGame({ pgn: trimmed, depth: searchDepth }, controller.signal);
+        if (controller.signal.aborted) {
+          return false;
+        }
+        const nextFens = [result.initial_fen, ...result.moves.map((move) => move.fen_after)];
+        const nextMoves = result.moves.map((move) => move.san);
+        setGameAnalysis(result);
+        setFens(nextFens);
+        setSanMoves(nextMoves);
+        setCurrentIndex(0);
+        setFenError(null);
+        setAnalysis(null);
+        setAnalyzedFen(null);
+        setAnalysisError(null);
+        return true;
+      } catch (err) {
+        if (controller.signal.aborted) {
+          return false;
+        }
+        setGameError(err instanceof Error ? err.message : "Failed to analyze PGN game.");
+        return false;
+      } finally {
+        if (gameAbortRef.current === controller) {
+          setIsAnalyzingGame(false);
+        }
+      }
+    },
+    [gameDepth]
+  );
+
+  const clearGameAnalysis = useCallback(() => {
+    setGameAnalysis(null);
+    setGameError(null);
+  }, []);
+
   const flipBoard = useCallback(() => {
     setOrientation((prev) => (prev === "white" ? "black" : "white"));
   }, []);
 
   const currentAnalysis = analyzedFen === currentFen ? analysis : null;
-  const topLine: AnalysisLine | null = currentAnalysis?.lines[0] ?? null;
+
+  const selectedGameMove: AnalyzedMove | null =
+    gameAnalysis && currentIndex > 0 ? gameAnalysis.moves[currentIndex - 1] ?? null : null;
+
+  const nextGameMove: AnalyzedMove | null =
+    gameAnalysis && currentIndex < gameAnalysis.moves.length
+      ? gameAnalysis.moves[currentIndex] ?? null
+      : null;
+
+  const reviewTopLine: AnalysisLine | null = useMemo(() => {
+    if (!gameAnalysis) {
+      return null;
+    }
+    if (currentIndex === 0) {
+      return {
+        multipv: 1,
+        depth: gameAnalysis.depth,
+        score_cp: gameAnalysis.initial_eval_cp,
+        score_mate: gameAnalysis.initial_eval_mate,
+        best_move: nextGameMove?.best_move_uci ?? null,
+        pv_uci: nextGameMove?.best_move_uci ? [nextGameMove.best_move_uci] : [],
+        pv_san: nextGameMove?.best_move_san ? [nextGameMove.best_move_san] : [],
+      };
+    }
+    if (!selectedGameMove) {
+      return null;
+    }
+    return {
+      multipv: 1,
+      depth: gameAnalysis.depth,
+      score_cp: selectedGameMove.eval_after_cp,
+      score_mate: selectedGameMove.eval_after_mate,
+      best_move: nextGameMove?.best_move_uci ?? null,
+      pv_uci: nextGameMove?.best_move_uci ? [nextGameMove.best_move_uci] : [],
+      pv_san: nextGameMove?.best_move_san ? [nextGameMove.best_move_san] : [],
+    };
+  }, [gameAnalysis, currentIndex, selectedGameMove, nextGameMove]);
+
+  const topLine: AnalysisLine | null = currentAnalysis?.lines[0] ?? reviewTopLine;
 
   const bestMoveArrows: Arrow[] = useMemo(() => {
     const move = topLine?.best_move;
@@ -182,6 +304,13 @@ export function useChessAnalysis() {
     const to = move.slice(2, 4) as Square;
     return [[from, to, "rgba(34, 197, 94, 0.85)"]];
   }, [topLine]);
+
+  const moveClassifications: Array<MoveClassification | undefined> | undefined = useMemo(() => {
+    if (!gameAnalysis) {
+      return undefined;
+    }
+    return gameAnalysis.moves.map((move) => move.classification);
+  }, [gameAnalysis]);
 
   return {
     currentFen,
@@ -202,6 +331,13 @@ export function useChessAnalysis() {
     analysisError,
     fenError,
     bestMoveArrows,
+    gameDepth,
+    setGameDepth,
+    gameAnalysis,
+    selectedGameMove,
+    moveClassifications,
+    isAnalyzingGame,
+    gameError,
     makeMove,
     undoMove,
     redoMove,
@@ -209,6 +345,8 @@ export function useChessAnalysis() {
     resetBoard,
     loadFen,
     flipBoard,
+    analyzePgn,
+    clearGameAnalysis,
     runAnalysis: () => runAnalysis(currentFen, depth, multipv),
   };
 }

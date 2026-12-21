@@ -64,6 +64,16 @@ Blunderly/
 
 ## Running Locally
 
+Start the backend and frontend together from the project root:
+```bash
+./dev.sh
+```
+
+Press `Ctrl+C` to stop both servers. This uses the existing `uv` environment in
+`backend/` and installed npm dependencies in `frontend/`.
+
+To start either service separately:
+
 Backend:
 ```bash
 cd backend

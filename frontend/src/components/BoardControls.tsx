@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 
 import { PIECE_SETS, type PieceSetId } from "./pieceSets";
+import type { GameAnalyzeResponse } from "../types/analysis";
 
 interface BoardControlsProps {
   currentFen: string;
@@ -8,6 +9,10 @@ interface BoardControlsProps {
   currentIndex: number;
   totalPositions: number;
   fenError: string | null;
+  gameDepth: number;
+  gameAnalysis: GameAnalyzeResponse | null;
+  isAnalyzingGame: boolean;
+  gameError: string | null;
   pieceSet: PieceSetId;
   onPieceSetChange: (pieceSet: PieceSetId) => void;
   onUndo: () => void;
@@ -16,6 +21,8 @@ interface BoardControlsProps {
   onReset: () => void;
   onFlip: () => void;
   onLoadFen: (fen: string) => boolean;
+  onGameDepthChange: (depth: number) => void;
+  onAnalyzePgn: (pgn: string) => Promise<boolean>;
 }
 
 export function BoardControls({
@@ -24,6 +31,10 @@ export function BoardControls({
   currentIndex,
   totalPositions,
   fenError,
+  gameDepth,
+  gameAnalysis,
+  isAnalyzingGame,
+  gameError,
   pieceSet,
   onPieceSetChange,
   onUndo,
@@ -32,14 +43,38 @@ export function BoardControls({
   onReset,
   onFlip,
   onLoadFen,
+  onGameDepthChange,
+  onAnalyzePgn,
 }: BoardControlsProps) {
   const [fenInput, setFenInput] = useState("");
+  const [pgnInput, setPgnInput] = useState("");
+  const [fileError, setFileError] = useState<string | null>(null);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (onLoadFen(fenInput)) {
       setFenInput("");
     }
+  };
+
+  const handlePgnSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (await onAnalyzePgn(pgnInput)) {
+      setPgnInput("");
+    }
+  };
+
+  const handlePgnFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      try {
+        setPgnInput(await file.text());
+        setFileError(null);
+      } catch {
+        setFileError("Could not read the selected PGN file.");
+      }
+    }
+    event.target.value = "";
   };
 
   const movePairs: Array<{ number: number; white?: string; black?: string; wIdx: number; bIdx: number }> = [];
@@ -121,6 +156,58 @@ export function BoardControls({
                 )}
               </div>
             ))}
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Load PGN game</h2>
+        <form className="pgn-form" onSubmit={handlePgnSubmit}>
+          <label className="field">
+            <span>Paste a game or choose a .pgn file</span>
+            <textarea
+              value={pgnInput}
+              onChange={(event) => {
+                setPgnInput(event.target.value);
+                setFileError(null);
+              }}
+              placeholder={'[White "Player 1"]\n[Black "Player 2"]\n\n1. e4 e5 2. Nf3 Nc6 *'}
+              aria-label="PGN game"
+              rows={7}
+              disabled={isAnalyzingGame}
+            />
+          </label>
+          <div className="pgn-actions">
+            <label className="btn file-button">
+              Choose PGN file
+              <input type="file" accept=".pgn,text/plain" onChange={handlePgnFile} disabled={isAnalyzingGame} />
+            </label>
+            <label className="field field--inline pgn-depth">
+              <span>Depth</span>
+              <select
+                value={gameDepth}
+                onChange={(event) => onGameDepthChange(Number(event.target.value))}
+                disabled={isAnalyzingGame}
+                aria-label="PGN analysis depth"
+              >
+                {[8, 10, 12, 14, 16, 18, 20].map((value) => (
+                  <option key={value} value={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <button className="btn btn--primary" type="submit" disabled={isAnalyzingGame || !pgnInput.trim()}>
+              {isAnalyzingGame ? "Analyzing game..." : "Load and analyze"}
+            </button>
+          </div>
+        </form>
+        {fileError && <p className="field-error">{fileError}</p>}
+        {isAnalyzingGame && <p className="muted pgn-progress">Stockfish is analyzing each position. This can take a while.</p>}
+        {gameError && <p className="field-error">{gameError}</p>}
+        {gameAnalysis && (
+          <div className="pgn-summary">
+            <strong>{gameAnalysis.metadata.white} vs {gameAnalysis.metadata.black}</strong>
+            <span>{gameAnalysis.moves.length} half-moves · {gameAnalysis.metadata.result} · depth {gameAnalysis.depth}</span>
+            <span>Accuracy: White {gameAnalysis.white.accuracy}% · Black {gameAnalysis.black.accuracy}%</span>
           </div>
         )}
       </section>

@@ -1,5 +1,13 @@
 export type Side = "white" | "black";
 
+export type MoveClassification =
+  | "best"
+  | "excellent"
+  | "good"
+  | "inaccuracy"
+  | "mistake"
+  | "blunder";
+
 export interface AnalyzeRequest {
   fen: string;
   depth?: number;
@@ -21,4 +29,58 @@ export interface AnalyzeResponse {
   turn: Side;
   is_game_over: boolean;
   lines: AnalysisLine[];
+}
+
+export interface GameAnalyzeRequest {
+  pgn: string;
+  depth: number;
+}
+
+export interface GameMetadata {
+  white: string;
+  black: string;
+  event: string;
+  date: string;
+  result: string;
+}
+
+export interface AnalyzedMove {
+  ply: number;
+  move_number: number;
+  color: Side;
+  san: string;
+  uci: string;
+  fen_before: string;
+  fen_after: string;
+  eval_before_cp: number | null;
+  eval_before_mate: number | null;
+  eval_after_cp: number | null;
+  eval_after_mate: number | null;
+  best_move_uci: string | null;
+  best_move_san: string | null;
+  cp_loss: number;
+  win_loss: number;
+  accuracy: number;
+  classification: MoveClassification;
+}
+
+export interface SideSummary {
+  accuracy: number;
+  best: number;
+  excellent: number;
+  good: number;
+  inaccuracy: number;
+  mistake: number;
+  blunder: number;
+}
+
+export interface GameAnalyzeResponse {
+  metadata: GameMetadata;
+  initial_fen: string;
+  initial_eval_cp: number | null;
+  initial_eval_mate: number | null;
+  depth: number;
+  moves: AnalyzedMove[];
+  white: SideSummary;
+  black: SideSummary;
 }

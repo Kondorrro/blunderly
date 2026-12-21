@@ -1,12 +1,19 @@
-import type { AnalyzeRequest, AnalyzeResponse } from "../types/analysis";
+import type {
+  AnalyzeRequest,
+  AnalyzeResponse,
+  GameAnalyzeRequest,
+  GameAnalyzeResponse,
+} from "../types/analysis";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
-export async function analyzePosition(
-  payload: AnalyzeRequest,
+async function postJson<TResponse>(
+  path: string,
+  payload: unknown,
+  fallbackMessage: string,
   signal?: AbortSignal
-): Promise<AnalyzeResponse> {
-  const response = await fetch(`${API_BASE_URL}/analyze`, {
+): Promise<TResponse> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
@@ -14,7 +21,7 @@ export async function analyzePosition(
   });
 
   if (!response.ok) {
-    let message = `Analysis failed (HTTP ${response.status}).`;
+    let message = `${fallbackMessage} (HTTP ${response.status}).`;
     try {
       const errorBody = (await response.json()) as { detail?: unknown };
       if (typeof errorBody.detail === "string" && errorBody.detail.trim()) {
@@ -26,5 +33,19 @@ export async function analyzePosition(
     throw new Error(message);
   }
 
-  return (await response.json()) as AnalyzeResponse;
+  return (await response.json()) as TResponse;
+}
+
+export function analyzePosition(
+  payload: AnalyzeRequest,
+  signal?: AbortSignal
+): Promise<AnalyzeResponse> {
+  return postJson<AnalyzeResponse>("/analyze", payload, "Analysis failed", signal);
+}
+
+export function analyzeGame(
+  payload: GameAnalyzeRequest,
+  signal?: AbortSignal
+): Promise<GameAnalyzeResponse> {
+  return postJson<GameAnalyzeResponse>("/analyze/game", payload, "Game analysis failed", signal);
 }

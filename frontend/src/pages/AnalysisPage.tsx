@@ -70,6 +70,10 @@ export function AnalysisPage() {
           currentIndex={chess.currentIndex}
           totalPositions={chess.totalPositions}
           fenError={chess.fenError}
+          gameDepth={chess.gameDepth}
+          gameAnalysis={chess.gameAnalysis}
+          isAnalyzingGame={chess.isAnalyzingGame}
+          gameError={chess.gameError}
           pieceSet={pieceSet}
           onPieceSetChange={handlePieceSetChange}
           onUndo={chess.undoMove}
@@ -78,6 +82,8 @@ export function AnalysisPage() {
           onReset={chess.resetBoard}
           onFlip={chess.flipBoard}
           onLoadFen={chess.loadFen}
+          onGameDepthChange={chess.setGameDepth}
+          onAnalyzePgn={chess.analyzePgn}
         />
       </aside>
     </div>
