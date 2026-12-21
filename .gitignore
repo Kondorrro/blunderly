@@ -3,6 +3,9 @@
 .env.local
 .env.*.local
 
+# Agents
+.agents
+
 # Python
 __pycache__/
 *.py[cod]
