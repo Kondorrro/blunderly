@@ -31,9 +31,19 @@ export function AnalysisPage() {
     }
   };
 
+  const whitePlayer = chess.gameAnalysis?.metadata.white;
+  const blackPlayer = chess.gameAnalysis?.metadata.black;
+  const topPlayer = chess.orientation === "white" ? blackPlayer : whitePlayer;
+  const bottomPlayer = chess.orientation === "white" ? whitePlayer : blackPlayer;
+
   return (
     <div className="analysis-layout">
-      <div className="board-stage">
+      <div className={`board-stage ${chess.gameAnalysis ? "board-stage--with-players" : ""}`}>
+        {chess.gameAnalysis && (
+          <div className="board-player board-player--top" title={topPlayer}>
+            {topPlayer}
+          </div>
+        )}
         <EvalBar
           topLine={chess.topLine}
           turn={chess.status.turn}
@@ -47,6 +57,11 @@ export function AnalysisPage() {
           pieceSet={pieceSet}
           onMove={chess.makeMove}
         />
+        {chess.gameAnalysis && (
+          <div className="board-player board-player--bottom" title={bottomPlayer}>
+            {bottomPlayer}
+          </div>
+        )}
       </div>
 
       <aside className="side-column">

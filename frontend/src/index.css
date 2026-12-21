@@ -64,6 +64,46 @@ body {
   align-items: stretch;
 }
 
+.board-stage--with-players {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.board-stage--with-players .board-player {
+  grid-column: 2;
+}
+
+.board-stage--with-players .board-player--top {
+  grid-row: 1;
+}
+
+.board-stage--with-players .board-player--bottom {
+  grid-row: 3;
+}
+
+.board-stage--with-players .eval-bar,
+.board-stage--with-players .board-container {
+  grid-row: 2;
+}
+
+.board-stage--with-players .eval-bar {
+  grid-column: 1;
+}
+
+.board-stage--with-players .board-container {
+  grid-column: 2;
+}
+
+.board-player {
+  min-width: 0;
+  overflow: hidden;
+  padding: 3px 2px;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .board-container {
   width: 100%;
   aspect-ratio: 1 / 1;
@@ -277,6 +317,8 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  height: 240px;
+  overflow-y: auto;
 }
 
 .pv-row {
