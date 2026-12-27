@@ -4,6 +4,12 @@ Web application for analyzing chess games using the **Stockfish** engine (UCI pr
 
 ![Blunderly chess analysis interface](image.png)
 
+## Features
+
+- **Import Games & Positions (PGN / FEN)**: Paste a game or upload a `.pgn` file exported from popular chess platforms (such as Chess.com or Lichess), or load any custom position using **FEN**.
+- **Full Game Analysis**: Stockfish evaluates every move, calculates per-side accuracy, and marks each move with classification badges (`brilliant`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`).
+- **Interactive Engine Lines**: Explore multiple engine variations (`MultiPV`), hover over lines to preview candidate moves on the board, and click a line to play it.
+
 ## Architecture
 
 - **Backend**: Python + FastAPI (HTTP API, PGN/FEN parsing, communication with the native Stockfish binary via UCI).
