@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 MoveClassification = Literal[
+    "brilliant",
     "best",
     "excellent",
     "good",
@@ -107,6 +108,7 @@ class SideSummary(BaseModel):
     """Aggregated accuracy and move quality counts for one side."""
 
     accuracy: float
+    brilliant: int = 0
     best: int = 0
     excellent: int = 0
     good: int = 0

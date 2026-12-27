@@ -17,6 +17,13 @@ from app.schemas.analysis import (
 
 MAX_PLIES = 200
 _MATE_SCORE_CP = 1000.0
+_PIECE_VALUES: dict[chess.PieceType, int] = {
+    chess.PAWN: 1,
+    chess.KNIGHT: 3,
+    chess.BISHOP: 3,
+    chess.ROOK: 5,
+    chess.QUEEN: 9,
+}
 
 
 class InvalidPgnError(ValueError):
@@ -49,8 +56,14 @@ def move_accuracy(win_loss: float) -> float:
     return round(max(0.0, min(100.0, raw)), 1)
 
 
-def classify_move(win_loss: float, is_best_move: bool) -> MoveClassification:
+def classify_move(
+    win_loss: float,
+    is_best_move: bool,
+    is_brilliant: bool = False,
+) -> MoveClassification:
     """Classify a move based on engine best-move match and win-probability loss."""
+    if is_brilliant and (is_best_move or win_loss <= 0.5):
+        return "brilliant"
     if is_best_move or win_loss <= 0.5:
         return "best"
     if win_loss <= 2.0:
@@ -62,6 +75,41 @@ def classify_move(win_loss: float, is_best_move: bool) -> MoveClassification:
     if win_loss <= 20.0:
         return "mistake"
     return "blunder"
+
+
+def _is_brilliant_sacrifice(
+    board_before: chess.Board,
+    board_after: chess.Board,
+    move: chess.Move,
+    is_best_move: bool,
+    win_after_mover: float,
+) -> bool:
+    """Return True when a top engine move sacrifices a piece without leaving the mover losing."""
+    if not is_best_move or win_after_mover < 35.0 or board_after.is_checkmate():
+        return False
+
+    moved_piece = board_after.piece_at(move.to_square)
+    if moved_piece is None or moved_piece.piece_type in (chess.PAWN, chess.KING):
+        return False
+
+    moved_value = _PIECE_VALUES[moved_piece.piece_type]
+    captured_piece = board_before.piece_at(move.to_square)
+    captured_value = _PIECE_VALUES.get(captured_piece.piece_type, 0) if captured_piece else 0
+    if captured_value >= moved_value:
+        return False
+
+    opponent = board_after.turn
+    attackers = board_after.attackers(opponent, move.to_square)
+    if not attackers:
+        return False
+
+    has_lower_attacker = any(
+        (attacker := board_after.piece_at(sq)) is not None
+        and _PIECE_VALUES.get(attacker.piece_type, 100) < moved_value
+        for sq in attackers
+    )
+    defenders = board_after.attackers(moved_piece.color, move.to_square)
+    return has_lower_attacker or len(attackers) > len(defenders)
 
 
 def _parse_pgn(pgn_text: str) -> chess.pgn.Game:
@@ -96,6 +144,7 @@ def _summarize_side(moves: list[AnalyzedMove], color: str) -> SideSummary:
         return SideSummary(accuracy=0.0)
 
     counts = {
+        "brilliant": 0,
         "best": 0,
         "excellent": 0,
         "good": 0,
@@ -185,7 +234,15 @@ def analyze_pgn_game(
         best_move_uci = line_before.best_move
         best_move_san = line_before.pv_san[0] if line_before.pv_san else None
         is_best = best_move_uci is not None and uci == best_move_uci
-        classification = classify_move(win_loss, is_best)
+        win_after_mover = win_after_w if color == "white" else 100.0 - win_after_w
+        is_brilliant = _is_brilliant_sacrifice(
+            board_before,
+            board_after,
+            chess.Move.from_uci(uci),
+            is_best,
+            win_after_mover,
+        )
+        classification = classify_move(win_loss, is_best, is_brilliant=is_brilliant)
 
         analyzed_moves.append(
             AnalyzedMove(

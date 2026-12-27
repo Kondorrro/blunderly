@@ -1,7 +1,8 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 
+import { MoveClassificationBadge } from "./MoveClassificationBadge";
 import { PIECE_SETS, type PieceSetId } from "./pieceSets";
-import type { GameAnalyzeResponse } from "../types/analysis";
+import type { GameAnalyzeResponse, MoveClassification } from "../types/analysis";
 
 interface BoardControlsProps {
   currentFen: string;
@@ -11,6 +12,7 @@ interface BoardControlsProps {
   fenError: string | null;
   gameDepth: number;
   gameAnalysis: GameAnalyzeResponse | null;
+  moveClassifications?: Array<MoveClassification | undefined>;
   isAnalyzingGame: boolean;
   gameError: string | null;
   pieceSet: PieceSetId;
@@ -33,6 +35,7 @@ export function BoardControls({
   fenError,
   gameDepth,
   gameAnalysis,
+  moveClassifications,
   isAnalyzingGame,
   gameError,
   pieceSet,
@@ -135,27 +138,37 @@ export function BoardControls({
           <p className="muted">Drag pieces on the board to start playing.</p>
         ) : (
           <div className="move-list">
-            {movePairs.map((pair) => (
-              <div key={pair.number} className="move-row">
-                <span className="move-num">{pair.number}.</span>
-                <button
-                  className={`move-btn ${currentIndex === pair.wIdx ? "move-btn--active" : ""}`}
-                  onClick={() => onGoToMove(pair.wIdx)}
-                >
-                  {pair.white}
-                </button>
-                {pair.black ? (
+            {movePairs.map((pair) => {
+              const whiteClass = moveClassifications?.[pair.wIdx - 1];
+              const blackClass = moveClassifications?.[pair.bIdx - 1];
+              return (
+                <div key={pair.number} className="move-row">
+                  <span className="move-num">{pair.number}.</span>
                   <button
-                    className={`move-btn ${currentIndex === pair.bIdx ? "move-btn--active" : ""}`}
-                    onClick={() => onGoToMove(pair.bIdx)}
+                    className={`move-btn ${currentIndex === pair.wIdx ? "move-btn--active" : ""}`}
+                    onClick={() => onGoToMove(pair.wIdx)}
                   >
-                    {pair.black}
+                    <span>{pair.white}</span>
+                    {whiteClass && (
+                      <MoveClassificationBadge classification={whiteClass} variant="inline" />
+                    )}
                   </button>
-                ) : (
-                  <span />
-                )}
-              </div>
-            ))}
+                  {pair.black ? (
+                    <button
+                      className={`move-btn ${currentIndex === pair.bIdx ? "move-btn--active" : ""}`}
+                      onClick={() => onGoToMove(pair.bIdx)}
+                    >
+                      <span>{pair.black}</span>
+                      {blackClass && (
+                        <MoveClassificationBadge classification={blackClass} variant="inline" />
+                      )}
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </section>

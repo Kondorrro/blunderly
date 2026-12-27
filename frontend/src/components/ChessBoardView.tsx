@@ -1,13 +1,17 @@
-import { useMemo } from "react";
+import { forwardRef, useMemo } from "react";
 import { Chessboard } from "react-chessboard";
 import type {
   Arrow,
   BoardOrientation,
+  CustomSquareProps,
+  CustomSquareRenderer,
   PromotionPieceOption,
   Square,
 } from "react-chessboard/dist/chessboard/types";
 import type { PieceSymbol } from "chess.js";
 
+import type { MoveBadge } from "../hooks/useChessAnalysis";
+import { MoveClassificationBadge } from "./MoveClassificationBadge";
 import { buildCustomPieces, type PieceSetId } from "./pieceSets";
 
 interface ChessBoardViewProps {
@@ -15,11 +19,34 @@ interface ChessBoardViewProps {
   orientation: BoardOrientation;
   arrows: Arrow[];
   pieceSet: PieceSetId;
+  moveBadge?: MoveBadge | null;
   onMove: (sourceSquare: Square, targetSquare: Square, promotion?: PieceSymbol) => boolean;
 }
 
-export function ChessBoardView({ fen, orientation, arrows, pieceSet, onMove }: ChessBoardViewProps) {
+export function ChessBoardView({
+  fen,
+  orientation,
+  arrows,
+  pieceSet,
+  moveBadge,
+  onMove,
+}: ChessBoardViewProps) {
   const customPieces = useMemo(() => buildCustomPieces(pieceSet), [pieceSet]);
+
+  const customSquare = useMemo<CustomSquareRenderer>(() => {
+    const SquareRenderer = forwardRef<HTMLDivElement, CustomSquareProps>(
+      ({ children, square, style }, ref) => (
+        <div ref={ref} style={{ ...style, position: "relative" }}>
+          {children}
+          {moveBadge && moveBadge.square === square && (
+            <MoveClassificationBadge classification={moveBadge.classification} variant="board" />
+          )}
+        </div>
+      )
+    );
+    SquareRenderer.displayName = "BoardSquareWithBadge";
+    return SquareRenderer as unknown as CustomSquareRenderer;
+  }, [moveBadge]);
 
   const handlePieceDrop = (sourceSquare: Square, targetSquare: Square): boolean => {
     return onMove(sourceSquare, targetSquare);
@@ -46,6 +73,7 @@ export function ChessBoardView({ fen, orientation, arrows, pieceSet, onMove }: C
         onPieceDrop={handlePieceDrop}
         onPromotionPieceSelect={handlePromotionPieceSelect}
         customPieces={customPieces}
+        customSquare={customSquare}
         customArrows={arrows}
         customLightSquareStyle={{ backgroundColor: "#eeeed2" }}
         customDarkSquareStyle={{ backgroundColor: "#769656" }}

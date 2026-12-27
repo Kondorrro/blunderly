@@ -60,6 +60,7 @@ class _SequenceEngine(StockfishEngine):
 
 
 def test_classify_move_thresholds() -> None:
+    assert classify_move(0.0, is_best_move=True, is_brilliant=True) == "brilliant"
     assert classify_move(12.0, is_best_move=True) == "best"
     assert classify_move(0.2, is_best_move=False) == "best"
     assert classify_move(1.5, is_best_move=False) == "excellent"
@@ -67,6 +68,30 @@ def test_classify_move_thresholds() -> None:
     assert classify_move(8.0, is_best_move=False) == "inaccuracy"
     assert classify_move(15.0, is_best_move=False) == "mistake"
     assert classify_move(25.0, is_best_move=False) == "blunder"
+
+
+def test_analyze_game_detects_brilliant_sacrifice() -> None:
+    pgn = """
+    [Event "Greek Gift"]
+    [SetUp "1"]
+    [FEN "r1bq1rk1/pppp1ppp/2n2n2/2b1p3/3P4/3B1N2/PPP2PPP/RNBQ1RK1 w - - 0 1"]
+    [Result "*"]
+
+    1. Bxh7+ *
+    """
+    engine = _SequenceEngine(
+        [
+            (250, None, "d3h7", "Bxh7+"),
+            (260, None, "g8h7", "Kxh7"),
+        ]
+    )
+
+    result = analyze_pgn_game(engine, pgn, depth=10)
+
+    assert len(result.moves) == 1
+    assert result.moves[0].san == "Bxh7+"
+    assert result.moves[0].classification == "brilliant"
+    assert result.white.brilliant == 1
 
 
 def test_win_percent_and_accuracy_helpers() -> None:

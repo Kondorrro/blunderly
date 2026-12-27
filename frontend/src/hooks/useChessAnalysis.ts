@@ -16,6 +16,73 @@ const DEFAULT_DEPTH = 15;
 const DEFAULT_GAME_DEPTH = 12;
 const DEFAULT_MULTIPV = 2;
 const INITIAL_FEN = new Chess().fen();
+const MATE_SCORE_CP = 1000;
+
+function scoreToWhiteCp(
+  scoreCp: number | null,
+  scoreMate: number | null,
+  turn: Side
+): number {
+  if (scoreMate !== null) {
+    if (scoreMate === 0) {
+      return turn === "white" ? -MATE_SCORE_CP : MATE_SCORE_CP;
+    }
+    return scoreMate > 0 ? MATE_SCORE_CP : -MATE_SCORE_CP;
+  }
+  if (scoreCp === null) {
+    return 0;
+  }
+  return Math.max(-MATE_SCORE_CP, Math.min(MATE_SCORE_CP, scoreCp));
+}
+
+function cpToWinPercent(cpWhite: number): number {
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cpWhite)) - 1);
+}
+
+function classifyManualMove(
+  before: AnalyzeResponse,
+  after: AnalyzeResponse,
+  uci: string
+): MoveClassification | undefined {
+  const lineBefore = before.lines[0];
+  const lineAfter = after.lines[0];
+  if (!lineBefore || !lineAfter) {
+    return undefined;
+  }
+
+  const cpBeforeW = scoreToWhiteCp(lineBefore.score_cp, lineBefore.score_mate, before.turn);
+  const cpAfterW = scoreToWhiteCp(lineAfter.score_cp, lineAfter.score_mate, after.turn);
+  const winBeforeW = cpToWinPercent(cpBeforeW);
+  const winAfterW = cpToWinPercent(cpAfterW);
+
+  const winLoss =
+    before.turn === "white"
+      ? Math.max(0, winBeforeW - winAfterW)
+      : Math.max(0, winAfterW - winBeforeW);
+
+  const isBestMove = lineBefore.best_move !== null && lineBefore.best_move === uci;
+  if (isBestMove || winLoss <= 0.5) {
+    return "best";
+  }
+  if (winLoss <= 2.0) {
+    return "excellent";
+  }
+  if (winLoss <= 5.0) {
+    return "good";
+  }
+  if (winLoss <= 10.0) {
+    return "inaccuracy";
+  }
+  if (winLoss <= 20.0) {
+    return "mistake";
+  }
+  return "blunder";
+}
+
+export interface MoveBadge {
+  square: Square;
+  classification: MoveClassification;
+}
 
 export interface GameStatus {
   turn: Side;
@@ -29,6 +96,7 @@ export interface GameStatus {
 export function useChessAnalysis() {
   const [fens, setFens] = useState<string[]>([INITIAL_FEN]);
   const [sanMoves, setSanMoves] = useState<string[]>([]);
+  const [uciMoves, setUciMoves] = useState<string[]>([]);
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [orientation, setOrientation] = useState<BoardOrientation>("white");
 
@@ -38,6 +106,7 @@ export function useChessAnalysis() {
 
   const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
   const [analyzedFen, setAnalyzedFen] = useState<string | null>(null);
+  const [analysesByFen, setAnalysesByFen] = useState<Record<string, AnalyzeResponse>>({});
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [fenError, setFenError] = useState<string | null>(null);
@@ -80,6 +149,7 @@ export function useChessAnalysis() {
         if (!controller.signal.aborted) {
           setAnalysis(result);
           setAnalyzedFen(fenToAnalyze);
+          setAnalysesByFen((prev) => ({ ...prev, [fenToAnalyze]: result }));
         }
       } catch (err) {
         if (controller.signal.aborted) {
@@ -127,8 +197,13 @@ export function useChessAnalysis() {
         }
         const nextFens = [...fens.slice(0, currentIndex + 1), game.fen()];
         const nextMoves = [...sanMoves.slice(0, currentIndex), move.san];
+        const nextUciMoves = [
+          ...uciMoves.slice(0, currentIndex),
+          `${move.from}${move.to}${move.promotion ?? ""}`,
+        ];
         setFens(nextFens);
         setSanMoves(nextMoves);
+        setUciMoves(nextUciMoves);
         setCurrentIndex(nextFens.length - 1);
         setFenError(null);
         setGameAnalysis(null);
@@ -138,7 +213,7 @@ export function useChessAnalysis() {
         return false;
       }
     },
-    [currentFen, fens, sanMoves, currentIndex]
+    [currentFen, fens, sanMoves, uciMoves, currentIndex]
   );
 
   const undoMove = useCallback(() => {
@@ -161,10 +236,12 @@ export function useChessAnalysis() {
     gameAbortRef.current?.abort();
     setFens([INITIAL_FEN]);
     setSanMoves([]);
+    setUciMoves([]);
     setCurrentIndex(0);
     setFenError(null);
     setAnalysis(null);
     setAnalyzedFen(null);
+    setAnalysesByFen({});
     setAnalysisError(null);
     setGameAnalysis(null);
     setGameError(null);
@@ -182,10 +259,12 @@ export function useChessAnalysis() {
       gameAbortRef.current?.abort();
       setFens([game.fen()]);
       setSanMoves([]);
+      setUciMoves([]);
       setCurrentIndex(0);
       setFenError(null);
       setAnalysis(null);
       setAnalyzedFen(null);
+      setAnalysesByFen({});
       setAnalysisError(null);
       setGameAnalysis(null);
       setGameError(null);
@@ -221,9 +300,11 @@ export function useChessAnalysis() {
         }
         const nextFens = [result.initial_fen, ...result.moves.map((move) => move.fen_after)];
         const nextMoves = result.moves.map((move) => move.san);
+        const nextUcis = result.moves.map((move) => move.uci);
         setGameAnalysis(result);
         setFens(nextFens);
         setSanMoves(nextMoves);
+        setUciMoves(nextUcis);
         setCurrentIndex(0);
         setFenError(null);
         setAnalysis(null);
@@ -306,11 +387,36 @@ export function useChessAnalysis() {
   }, [topLine]);
 
   const moveClassifications: Array<MoveClassification | undefined> | undefined = useMemo(() => {
-    if (!gameAnalysis) {
+    if (gameAnalysis) {
+      return gameAnalysis.moves.map((move) => move.classification);
+    }
+    if (uciMoves.length === 0) {
       return undefined;
     }
-    return gameAnalysis.moves.map((move) => move.classification);
-  }, [gameAnalysis]);
+    return uciMoves.map((uci, idx) => {
+      const before = analysesByFen[fens[idx]];
+      const after = analysesByFen[fens[idx + 1]];
+      if (!before || !after) {
+        return undefined;
+      }
+      return classifyManualMove(before, after, uci);
+    });
+  }, [gameAnalysis, uciMoves, analysesByFen, fens]);
+
+  const currentMoveBadge: MoveBadge | null = useMemo(() => {
+    if (currentIndex <= 0) {
+      return null;
+    }
+    const uci = selectedGameMove?.uci ?? uciMoves[currentIndex - 1];
+    const classification = moveClassifications?.[currentIndex - 1];
+    if (!uci || uci.length < 4 || !classification) {
+      return null;
+    }
+    return {
+      square: uci.slice(2, 4) as Square,
+      classification,
+    };
+  }, [currentIndex, selectedGameMove, uciMoves, moveClassifications]);
 
   return {
     currentFen,
@@ -336,6 +442,7 @@ export function useChessAnalysis() {
     gameAnalysis,
     selectedGameMove,
     moveClassifications,
+    currentMoveBadge,
     isAnalyzingGame,
     gameError,
     makeMove,

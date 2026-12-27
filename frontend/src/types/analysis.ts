@@ -1,6 +1,7 @@
 export type Side = "white" | "black";
 
 export type MoveClassification =
+  | "brilliant"
   | "best"
   | "excellent"
   | "good"
@@ -66,6 +67,7 @@ export interface AnalyzedMove {
 
 export interface SideSummary {
   accuracy: number;
+  brilliant: number;
   best: number;
   excellent: number;
   good: number;

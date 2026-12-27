@@ -4,6 +4,7 @@ import { AnalysisPanel } from "../components/AnalysisPanel";
 import { BoardControls } from "../components/BoardControls";
 import { ChessBoardView } from "../components/ChessBoardView";
 import { EvalBar } from "../components/EvalBar";
+import { MoveClassificationLegend } from "../components/MoveClassificationBadge";
 import { DEFAULT_PIECE_SET, isPieceSetId, type PieceSetId } from "../components/pieceSets";
 import { useChessAnalysis } from "../hooks/useChessAnalysis";
 
@@ -55,6 +56,7 @@ export function AnalysisPage() {
           orientation={chess.orientation}
           arrows={chess.bestMoveArrows}
           pieceSet={pieceSet}
+          moveBadge={chess.currentMoveBadge}
           onMove={chess.makeMove}
         />
         {chess.gameAnalysis && (
@@ -87,6 +89,7 @@ export function AnalysisPage() {
           fenError={chess.fenError}
           gameDepth={chess.gameDepth}
           gameAnalysis={chess.gameAnalysis}
+          moveClassifications={chess.moveClassifications}
           isAnalyzingGame={chess.isAnalyzingGame}
           gameError={chess.gameError}
           pieceSet={pieceSet}
@@ -100,6 +103,8 @@ export function AnalysisPage() {
           onGameDepthChange={chess.setGameDepth}
           onAnalyzePgn={chess.analyzePgn}
         />
+
+        <MoveClassificationLegend />
       </aside>
     </div>
   );
