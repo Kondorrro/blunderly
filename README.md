@@ -2,6 +2,8 @@
 
 Web application for analyzing chess games using the **Stockfish** engine (UCI protocol).
 
+![Blunderly chess analysis interface](image.png)
+
 ## Architecture
 
 - **Backend**: Python + FastAPI (HTTP API, PGN/FEN parsing, communication with the native Stockfish binary via UCI).
