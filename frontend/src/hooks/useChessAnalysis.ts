@@ -107,6 +107,7 @@ export function useChessAnalysis() {
   const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
   const [analyzedFen, setAnalyzedFen] = useState<string | null>(null);
   const [analysesByFen, setAnalysesByFen] = useState<Record<string, AnalyzeResponse>>({});
+  const [hoveredMultipv, setHoveredMultipv] = useState<number | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [fenError, setFenError] = useState<string | null>(null);
@@ -377,14 +378,23 @@ export function useChessAnalysis() {
   const topLine: AnalysisLine | null = currentAnalysis?.lines[0] ?? reviewTopLine;
 
   const bestMoveArrows: Arrow[] = useMemo(() => {
-    const move = topLine?.best_move;
+    const hoveredLine =
+      hoveredMultipv !== null
+        ? currentAnalysis?.lines.find((line) => line.multipv === hoveredMultipv)
+        : undefined;
+    const activeLine = hoveredLine ?? topLine;
+    const move = activeLine?.best_move;
     if (!move || move.length < 4) {
       return [];
     }
     const from = move.slice(0, 2) as Square;
     const to = move.slice(2, 4) as Square;
-    return [[from, to, "rgba(34, 197, 94, 0.85)"]];
-  }, [topLine]);
+    const color =
+      hoveredLine && hoveredLine.multipv > 1
+        ? "rgba(56, 189, 248, 0.85)"
+        : "rgba(34, 197, 94, 0.85)";
+    return [[from, to, color]];
+  }, [topLine, currentAnalysis, hoveredMultipv]);
 
   const moveClassifications: Array<MoveClassification | undefined> | undefined = useMemo(() => {
     if (gameAnalysis) {
@@ -433,6 +443,8 @@ export function useChessAnalysis() {
     setAutoAnalyze,
     analysis: currentAnalysis,
     topLine,
+    hoveredMultipv,
+    setHoveredMultipv,
     isAnalyzing,
     analysisError,
     fenError,

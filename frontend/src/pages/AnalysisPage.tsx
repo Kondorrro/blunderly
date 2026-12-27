@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { PieceSymbol } from "chess.js";
+import type { Square } from "react-chessboard/dist/chessboard/types";
 
 import { AnalysisPanel } from "../components/AnalysisPanel";
 import { BoardControls } from "../components/BoardControls";
@@ -36,6 +38,16 @@ export function AnalysisPage() {
   const blackPlayer = chess.gameAnalysis?.metadata.black;
   const topPlayer = chess.orientation === "white" ? blackPlayer : whitePlayer;
   const bottomPlayer = chess.orientation === "white" ? whitePlayer : blackPlayer;
+
+  const handleLineClick = (uciMove: string) => {
+    if (uciMove.length < 4) {
+      return;
+    }
+    const from = uciMove.slice(0, 2) as Square;
+    const to = uciMove.slice(2, 4) as Square;
+    const promotion = uciMove.length > 4 ? (uciMove[4] as PieceSymbol) : undefined;
+    chess.makeMove(from, to, promotion);
+  };
 
   return (
     <div className="analysis-layout">
@@ -76,6 +88,9 @@ export function AnalysisPage() {
           autoAnalyze={chess.autoAnalyze}
           onAutoAnalyzeChange={chess.setAutoAnalyze}
           analysis={chess.analysis}
+          hoveredMultipv={chess.hoveredMultipv}
+          onLineHover={chess.setHoveredMultipv}
+          onLineClick={handleLineClick}
           isAnalyzing={chess.isAnalyzing}
           error={chess.analysisError}
           onAnalyze={chess.runAnalysis}

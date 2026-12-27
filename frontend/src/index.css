@@ -327,9 +327,21 @@ input[type="range"] {
   gap: 10px;
   align-items: baseline;
   background-color: var(--surface-elevated);
+  border: 1px solid transparent;
   border-radius: 6px;
   padding: 9px 12px;
   font-size: 0.92rem;
+}
+
+.pv-row--interactive {
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.pv-row--interactive:hover,
+.pv-row--active {
+  border-color: rgba(56, 189, 248, 0.55);
+  background-color: #29313d;
 }
 
 .eval-badge {

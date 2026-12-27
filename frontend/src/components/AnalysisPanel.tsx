@@ -11,6 +11,9 @@ interface AnalysisPanelProps {
   autoAnalyze: boolean;
   onAutoAnalyzeChange: (enabled: boolean) => void;
   analysis: AnalyzeResponse | null;
+  hoveredMultipv: number | null;
+  onLineHover: (multipv: number | null) => void;
+  onLineClick?: (uciMove: string) => void;
   isAnalyzing: boolean;
   error: string | null;
   onAnalyze: () => void;
@@ -40,6 +43,9 @@ export function AnalysisPanel({
   autoAnalyze,
   onAutoAnalyzeChange,
   analysis,
+  hoveredMultipv,
+  onLineHover,
+  onLineClick,
   isAnalyzing,
   error,
   onAnalyze,
@@ -93,7 +99,7 @@ export function AnalysisPanel({
 
       {error && <div className="error-banner">{error}</div>}
 
-      <div className="pv-list">
+      <div className="pv-list" onMouseLeave={() => onLineHover(null)}>
         {isAnalyzing && !analysis && <p className="muted">Running Stockfish evaluation...</p>}
         {!isAnalyzing && !error && !analysis && (
           <p className="muted">Click Analyze to evaluate the current position.</p>
@@ -103,8 +109,15 @@ export function AnalysisPanel({
           const isPositive =
             (line.score_mate !== null && line.score_mate > 0) ||
             (line.score_cp !== null && line.score_cp >= 0);
+          const isActive = hoveredMultipv === line.multipv;
           return (
-            <div key={line.multipv} className="pv-row">
+            <div
+              key={line.multipv}
+              className={`pv-row pv-row--interactive ${isActive ? "pv-row--active" : ""}`}
+              onMouseEnter={() => onLineHover(line.multipv)}
+              onClick={() => line.best_move && onLineClick?.(line.best_move)}
+              title={line.best_move ? "Hover to preview arrow, click to play move" : undefined}
+            >
               <span className={`eval-badge ${isPositive ? "eval-badge--pos" : "eval-badge--neg"}`}>
                 {evalLabel}
               </span>
