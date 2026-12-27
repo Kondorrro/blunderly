@@ -107,12 +107,15 @@ export function AnalysisPage() {
           moveClassifications={chess.moveClassifications}
           isAnalyzingGame={chess.isAnalyzingGame}
           gameError={chess.gameError}
+          canReturnToGame={chess.canReturnToGame}
+          pgnBranchIndex={chess.pgnBranchIndex}
           pieceSet={pieceSet}
           onPieceSetChange={handlePieceSetChange}
           onUndo={chess.undoMove}
           onRedo={chess.redoMove}
           onGoToMove={chess.goToMove}
           onReset={chess.resetBoard}
+          onReturnToGame={chess.returnToGame}
           onFlip={chess.flipBoard}
           onLoadFen={chess.loadFen}
           onGameDepthChange={chess.setGameDepth}

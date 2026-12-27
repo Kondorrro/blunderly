@@ -84,6 +84,13 @@ export interface MoveBadge {
   classification: MoveClassification;
 }
 
+interface SavedPgnGame {
+  fens: string[];
+  sanMoves: string[];
+  uciMoves: string[];
+  gameAnalysis: GameAnalyzeResponse;
+}
+
 export interface GameStatus {
   turn: Side;
   isCheck: boolean;
@@ -114,6 +121,8 @@ export function useChessAnalysis() {
 
   const [gameDepth, setGameDepth] = useState<number>(DEFAULT_GAME_DEPTH);
   const [gameAnalysis, setGameAnalysis] = useState<GameAnalyzeResponse | null>(null);
+  const [savedPgnGame, setSavedPgnGame] = useState<SavedPgnGame | null>(null);
+  const [pgnBranchIndex, setPgnBranchIndex] = useState<number | null>(null);
   const [isAnalyzingGame, setIsAnalyzingGame] = useState<boolean>(false);
   const [gameError, setGameError] = useState<string | null>(null);
 
@@ -196,25 +205,40 @@ export function useChessAnalysis() {
         if (!move) {
           return false;
         }
+        const madeUci = `${move.from}${move.to}${move.promotion ?? ""}`;
+
+        if (
+          savedPgnGame !== null &&
+          pgnBranchIndex === null &&
+          currentIndex < uciMoves.length &&
+          uciMoves[currentIndex] === madeUci
+        ) {
+          setCurrentIndex(currentIndex + 1);
+          setFenError(null);
+          return true;
+        }
+
         const nextFens = [...fens.slice(0, currentIndex + 1), game.fen()];
         const nextMoves = [...sanMoves.slice(0, currentIndex), move.san];
-        const nextUciMoves = [
-          ...uciMoves.slice(0, currentIndex),
-          `${move.from}${move.to}${move.promotion ?? ""}`,
-        ];
+        const nextUciMoves = [...uciMoves.slice(0, currentIndex), madeUci];
         setFens(nextFens);
         setSanMoves(nextMoves);
         setUciMoves(nextUciMoves);
         setCurrentIndex(nextFens.length - 1);
         setFenError(null);
-        setGameAnalysis(null);
         setGameError(null);
+
+        if (savedPgnGame !== null) {
+          setPgnBranchIndex((prev) => (prev === null ? currentIndex : Math.min(prev, currentIndex)));
+        } else {
+          setGameAnalysis(null);
+        }
         return true;
       } catch {
         return false;
       }
     },
-    [currentFen, fens, sanMoves, uciMoves, currentIndex]
+    [currentFen, fens, sanMoves, uciMoves, currentIndex, savedPgnGame, pgnBranchIndex]
   );
 
   const undoMove = useCallback(() => {
@@ -245,6 +269,8 @@ export function useChessAnalysis() {
     setAnalysesByFen({});
     setAnalysisError(null);
     setGameAnalysis(null);
+    setSavedPgnGame(null);
+    setPgnBranchIndex(null);
     setGameError(null);
     setIsAnalyzingGame(false);
   }, []);
@@ -268,6 +294,8 @@ export function useChessAnalysis() {
       setAnalysesByFen({});
       setAnalysisError(null);
       setGameAnalysis(null);
+      setSavedPgnGame(null);
+      setPgnBranchIndex(null);
       setGameError(null);
       setIsAnalyzingGame(false);
       return true;
@@ -303,6 +331,13 @@ export function useChessAnalysis() {
         const nextMoves = result.moves.map((move) => move.san);
         const nextUcis = result.moves.map((move) => move.uci);
         setGameAnalysis(result);
+        setSavedPgnGame({
+          fens: nextFens,
+          sanMoves: nextMoves,
+          uciMoves: nextUcis,
+          gameAnalysis: result,
+        });
+        setPgnBranchIndex(null);
         setFens(nextFens);
         setSanMoves(nextMoves);
         setUciMoves(nextUcis);
@@ -329,8 +364,24 @@ export function useChessAnalysis() {
 
   const clearGameAnalysis = useCallback(() => {
     setGameAnalysis(null);
+    setSavedPgnGame(null);
+    setPgnBranchIndex(null);
     setGameError(null);
   }, []);
+
+  const returnToGame = useCallback(() => {
+    if (!savedPgnGame || pgnBranchIndex === null) {
+      return;
+    }
+    setFens(savedPgnGame.fens);
+    setSanMoves(savedPgnGame.sanMoves);
+    setUciMoves(savedPgnGame.uciMoves);
+    setGameAnalysis(savedPgnGame.gameAnalysis);
+    setCurrentIndex(pgnBranchIndex);
+    setPgnBranchIndex(null);
+    setFenError(null);
+    setGameError(null);
+  }, [savedPgnGame, pgnBranchIndex]);
 
   const flipBoard = useCallback(() => {
     setOrientation((prev) => (prev === "white" ? "black" : "white"));
@@ -338,11 +389,17 @@ export function useChessAnalysis() {
 
   const currentAnalysis = analyzedFen === currentFen ? analysis : null;
 
+  const isInVariation = savedPgnGame !== null && pgnBranchIndex !== null;
+
   const selectedGameMove: AnalyzedMove | null =
-    gameAnalysis && currentIndex > 0 ? gameAnalysis.moves[currentIndex - 1] ?? null : null;
+    gameAnalysis && currentIndex > 0 && (!isInVariation || currentIndex <= pgnBranchIndex)
+      ? gameAnalysis.moves[currentIndex - 1] ?? null
+      : null;
 
   const nextGameMove: AnalyzedMove | null =
-    gameAnalysis && currentIndex < gameAnalysis.moves.length
+    gameAnalysis &&
+    currentIndex < gameAnalysis.moves.length &&
+    (!isInVariation || currentIndex <= pgnBranchIndex)
       ? gameAnalysis.moves[currentIndex] ?? null
       : null;
 
@@ -397,13 +454,16 @@ export function useChessAnalysis() {
   }, [topLine, currentAnalysis, hoveredMultipv]);
 
   const moveClassifications: Array<MoveClassification | undefined> | undefined = useMemo(() => {
-    if (gameAnalysis) {
+    if (gameAnalysis && pgnBranchIndex === null) {
       return gameAnalysis.moves.map((move) => move.classification);
     }
     if (uciMoves.length === 0) {
       return undefined;
     }
     return uciMoves.map((uci, idx) => {
+      if (gameAnalysis && pgnBranchIndex !== null && idx < pgnBranchIndex) {
+        return gameAnalysis.moves[idx]?.classification;
+      }
       const before = analysesByFen[fens[idx]];
       const after = analysesByFen[fens[idx + 1]];
       if (!before || !after) {
@@ -411,7 +471,7 @@ export function useChessAnalysis() {
       }
       return classifyManualMove(before, after, uci);
     });
-  }, [gameAnalysis, uciMoves, analysesByFen, fens]);
+  }, [gameAnalysis, pgnBranchIndex, uciMoves, analysesByFen, fens]);
 
   const currentMoveBadge: MoveBadge | null = useMemo(() => {
     if (currentIndex <= 0) {
@@ -457,11 +517,14 @@ export function useChessAnalysis() {
     currentMoveBadge,
     isAnalyzingGame,
     gameError,
+    canReturnToGame: isInVariation,
+    pgnBranchIndex,
     makeMove,
     undoMove,
     redoMove,
     goToMove,
     resetBoard,
+    returnToGame,
     loadFen,
     flipBoard,
     analyzePgn,

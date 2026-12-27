@@ -15,12 +15,15 @@ interface BoardControlsProps {
   moveClassifications?: Array<MoveClassification | undefined>;
   isAnalyzingGame: boolean;
   gameError: string | null;
+  canReturnToGame: boolean;
+  pgnBranchIndex: number | null;
   pieceSet: PieceSetId;
   onPieceSetChange: (pieceSet: PieceSetId) => void;
   onUndo: () => void;
   onRedo: () => void;
   onGoToMove: (index: number) => void;
   onReset: () => void;
+  onReturnToGame: () => void;
   onFlip: () => void;
   onLoadFen: (fen: string) => boolean;
   onGameDepthChange: (depth: number) => void;
@@ -38,12 +41,15 @@ export function BoardControls({
   moveClassifications,
   isAnalyzingGame,
   gameError,
+  canReturnToGame,
+  pgnBranchIndex,
   pieceSet,
   onPieceSetChange,
   onUndo,
   onRedo,
   onGoToMove,
   onReset,
+  onReturnToGame,
   onFlip,
   onLoadFen,
   onGameDepthChange,
@@ -133,7 +139,19 @@ export function BoardControls({
       </div>
 
       <section className="card">
-        <h2>Moves</h2>
+        <div className="panel-header">
+          <h2>Moves</h2>
+          {canReturnToGame && (
+            <button
+              type="button"
+              className="btn btn--variation"
+              onClick={onReturnToGame}
+              title="Discard custom moves and return to the PGN game position"
+            >
+              Back to game
+            </button>
+          )}
+        </div>
         {movePairs.length === 0 ? (
           <p className="muted">Drag pieces on the board to start playing.</p>
         ) : (
@@ -141,11 +159,13 @@ export function BoardControls({
             {movePairs.map((pair) => {
               const whiteClass = moveClassifications?.[pair.wIdx - 1];
               const blackClass = moveClassifications?.[pair.bIdx - 1];
+              const isWhiteCustom = pgnBranchIndex !== null && pair.wIdx - 1 >= pgnBranchIndex;
+              const isBlackCustom = pgnBranchIndex !== null && pair.bIdx - 1 >= pgnBranchIndex;
               return (
                 <div key={pair.number} className="move-row">
                   <span className="move-num">{pair.number}.</span>
                   <button
-                    className={`move-btn ${currentIndex === pair.wIdx ? "move-btn--active" : ""}`}
+                    className={`move-btn ${isWhiteCustom ? "move-btn--custom" : ""} ${currentIndex === pair.wIdx ? "move-btn--active" : ""}`}
                     onClick={() => onGoToMove(pair.wIdx)}
                   >
                     <span>{pair.white}</span>
@@ -155,7 +175,7 @@ export function BoardControls({
                   </button>
                   {pair.black ? (
                     <button
-                      className={`move-btn ${currentIndex === pair.bIdx ? "move-btn--active" : ""}`}
+                      className={`move-btn ${isBlackCustom ? "move-btn--custom" : ""} ${currentIndex === pair.bIdx ? "move-btn--active" : ""}`}
                       onClick={() => onGoToMove(pair.bIdx)}
                     >
                       <span>{pair.black}</span>
