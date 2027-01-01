@@ -41,6 +41,8 @@ _PLAYER_FILTER = "instr(casefold(white), :player) > 0 OR instr(casefold(black), 
 _PLAYED_ON = "replace(replace(date, '?', '0'), '-', '.')"
 
 _PGN_HEADER = re.compile(r'\[(\w+)\s+"([^"]*)"\]')
+# Daily games are numbered separately, so their links are not matched.
+_CHESS_COM_GAME = re.compile(r"chess\.com/(?:analysis/)?(?:game/live/|live/game/|game/)(\d{1,18})\b")
 _TIME = re.compile(r"(\d{1,2}):(\d{2}):(\d{2})(?:\s*([AP])M)?", re.IGNORECASE)
 
 
@@ -65,6 +67,7 @@ class GameStore:
             # SQLite's own case folding only covers ASCII, which misses names like "Łukasz".
             connection.create_function("casefold", 1, str.casefold, deterministic=True)
             connection.create_function("played_at", 1, _played_at, deterministic=True)
+            connection.create_function("chess_com_id", 1, _chess_com_id, deterministic=True)
             with connection:
                 connection.execute(_SCHEMA)
                 yield connection
@@ -123,16 +126,32 @@ class GameStore:
     def list(self, player: str = "", limit: int = 20, offset: int = 0) -> SavedGameList:
         """Return saved games, most recently played first, optionally filtered by player.
 
-        Games from the same day are ordered by time if their PGN has it, and then by
-        when they were added.
+        Games from the same day are ordered by time if their PGN has it. Chess.com games
+        without a time are placed by their number, right after the closest earlier game
+        whose time is known. Remaining ties are ordered by when the games were added.
         """
         where = f"WHERE {_PLAYER_FILTER}" if player else ""
         params = {"player": player.casefold(), "limit": limit, "offset": offset}
         with self._connect() as connection:
             total = connection.execute(f"SELECT COUNT(*) FROM games {where}", params).fetchone()[0]
             rows = connection.execute(
-                f"SELECT {_SUMMARY_COLUMNS} FROM games {where} "
-                f"ORDER BY {_PLAYED_ON} DESC, played_at(pgn) DESC, id DESC LIMIT :limit OFFSET :offset",
+                f"""
+                WITH timed AS MATERIALIZED (
+                    SELECT {_SUMMARY_COLUMNS}, {_PLAYED_ON} AS day,
+                        played_at(pgn) AS time, chess_com_id(pgn) AS number
+                    FROM games
+                ), placed AS (
+                    SELECT *, CASE
+                        WHEN time = '' AND number > 0
+                        THEN max(time) OVER (PARTITION BY day, number > 0 ORDER BY number)
+                        ELSE time
+                    END AS position
+                    FROM timed
+                )
+                SELECT {_SUMMARY_COLUMNS} FROM placed {where}
+                ORDER BY day DESC, position DESC, number DESC, id DESC
+                LIMIT :limit OFFSET :offset
+                """,
                 params,
             ).fetchall()
         return SavedGameList(games=[SavedGameSummary(**row) for row in rows], total=total)
@@ -155,12 +174,8 @@ class GameStore:
             return connection.execute("DELETE FROM games WHERE id = ?", (game_id,)).rowcount > 0
 
 
-def _played_at(pgn: str) -> str:
-    """Return a sortable date and time from the PGN headers, or "" if there is no time.
-
-    Lichess and the Chess.com API give the start in ``UTCDate`` and ``UTCTime``, while PGN
-    copied from Chess.com only has ``EndTime``, such as "16:12:52 GMT+0000".
-    """
+def _headers(pgn: str) -> dict[str, str]:
+    """Read the PGN headers without parsing the moves."""
     headers: dict[str, str] = {}
     for line in pgn.splitlines():
         match = _PGN_HEADER.match(line.strip())
@@ -168,7 +183,26 @@ def _played_at(pgn: str) -> str:
             headers.setdefault(match[1], match[2])
         elif line.strip():
             break  # The moves start here.
+    return headers
 
+
+def _chess_com_id(pgn: str) -> int:
+    """Return the number of a live Chess.com game, which grows over time, or 0."""
+    headers = _headers(pgn)
+    for name in ("Link", "Site"):
+        match = _CHESS_COM_GAME.search(headers.get(name, ""))
+        if match:
+            return int(match[1])
+    return 0
+
+
+def _played_at(pgn: str) -> str:
+    """Return a sortable date and time from the PGN headers, or "" if there is no time.
+
+    Lichess and the Chess.com API give the start in ``UTCDate`` and ``UTCTime``, while PGN
+    copied from Chess.com only has ``EndTime``, such as "16:12:52 GMT+0000".
+    """
+    headers = _headers(pgn)
     for name in ("UTCTime", "StartTime", "Time", "EndTime"):
         time = _TIME.match(headers.get(name, ""))
         if time is None:

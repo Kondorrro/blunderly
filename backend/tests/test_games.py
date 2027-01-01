@@ -92,6 +92,37 @@ def test_same_day_games_are_sorted_by_time(client: TestClient) -> None:
     ]
 
 
+def test_chess_com_games_without_a_time_are_sorted_by_number(client: TestClient) -> None:
+    link = '[Link "https://www.chess.com/game/{}"]'
+    headers = {
+        "latest": link.format("191547453242"),
+        "no time or link": "",
+        "timed 16:12": link.format("live/191528949092") + '\n[EndTime "16:12:52 GMT+0000"]',
+        "earliest": link.format("191500000000"),
+        "after 16:12": link.format("191531974120?move=46&action=createLiveChallenge"),
+        "timed 13:07": link.format("live/191512918488") + '\n[EndTime "13:07:49 GMT+0000"]',
+        "after 13:07": link.format("191520000000"),
+        "daily": link.format("daily/999999999999"),
+        "lichess 15:00": '[UTCDate "2026.12.31"]\n[UTCTime "15:00:00"]',
+    }
+    for white, extra in headers.items():
+        _analyze(client, f"{extra}\n{_pgn(white=white)}")
+
+    games = client.get("/api/games").json()["games"]
+
+    assert [game["white"] for game in games] == [
+        "latest",
+        "after 16:12",
+        "timed 16:12",
+        "lichess 15:00",
+        "after 13:07",
+        "timed 13:07",
+        "earliest",
+        "daily",
+        "no time or link",
+    ]
+
+
 def test_same_day_games_are_last_added_first_and_paginated(client: TestClient) -> None:
     for white in ("First", "Second", "Third"):
         _analyze(client, _pgn(white=white))
