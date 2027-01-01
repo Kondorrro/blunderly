@@ -1,4 +1,5 @@
 import asyncio
+from threading import Event
 
 import chess
 from fastapi import APIRouter, HTTPException, Request, status
@@ -12,9 +13,23 @@ from app.schemas.analysis import (
     GameAnalyzeRequest,
     GameAnalyzeResponse,
 )
-from app.services.game_analysis import InvalidPgnError, analyze_pgn_game
+from app.services.game_analysis import (
+    AnalysisCancelledError,
+    InvalidPgnError,
+    analyze_pgn_game,
+)
 
 router = APIRouter(tags=["analysis"])
+
+_DISCONNECT_POLL_SECONDS = 0.25
+_CLIENT_CLOSED_REQUEST = 499
+
+
+async def _cancel_on_disconnect(request: Request, cancel_event: Event) -> None:
+    """Set the event once the client has closed the connection."""
+    while not await request.is_disconnected():
+        await asyncio.sleep(_DISCONNECT_POLL_SECONDS)
+    cancel_event.set()
 
 
 @router.post("/analyze", response_model=AnalyzeResponse)
@@ -69,9 +84,16 @@ async def analyze_position(payload: AnalyzeRequest, request: Request) -> Analyze
 async def analyze_game(payload: GameAnalyzeRequest, request: Request) -> GameAnalyzeResponse:
     """Analyze a full chess game provided in PGN notation."""
     engine: StockfishEngine = request.app.state.engine
+    cancel_event = Event()
+    watcher = asyncio.create_task(_cancel_on_disconnect(request, cancel_event))
 
     try:
-        return await asyncio.to_thread(analyze_pgn_game, engine, payload.pgn, payload.depth)
+        return await asyncio.to_thread(
+            analyze_pgn_game, engine, payload.pgn, payload.depth, cancel_event
+        )
+    except AnalysisCancelledError as exc:
+        # The client is gone, so this status only shows up in server logs.
+        raise HTTPException(status_code=_CLIENT_CLOSED_REQUEST, detail=str(exc)) from exc
     except InvalidPgnError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -82,3 +104,7 @@ async def analyze_game(payload: GameAnalyzeRequest, request: Request) -> GameAna
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+    finally:
+        # Also stops the worker thread if this handler itself was cancelled.
+        cancel_event.set()
+        watcher.cancel()

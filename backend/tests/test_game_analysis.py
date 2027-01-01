@@ -1,4 +1,6 @@
+import asyncio
 from pathlib import Path
+from threading import Event
 
 import chess
 import pytest
@@ -7,8 +9,10 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.engine.stockfish import EngineLine, EngineUnavailableError, StockfishEngine
 from app.main import create_app
+from app.schemas.analysis import GameAnalyzeRequest
 from app.services.game_analysis import (
     MAX_PLIES,
+    AnalysisCancelledError,
     InvalidPgnError,
     analyze_pgn_game,
     classify_move,
@@ -271,3 +275,72 @@ def test_analyze_game_with_local_stockfish_binary() -> None:
     assert body["moves"][2]["classification"] == "blunder"
     assert body["moves"][3]["classification"] == "best"
     assert body["white"]["blunder"] >= 1
+
+
+class _BlockingEngine(_SequenceEngine):
+    """Signal when the first search starts and hold it until released."""
+
+    def __init__(self) -> None:
+        super().__init__([(0, None, None, None)] * 5)
+        self.started = Event()
+        self.release = Event()
+
+    def analyze(self, board: chess.Board, depth: int, multipv: int = 1) -> list[EngineLine]:
+        self.started.set()
+        self.release.wait(timeout=5)
+        return super().analyze(board, depth, multipv)
+
+
+def test_analyze_game_stops_when_cancelled() -> None:
+    engine = _SequenceEngine([])
+    cancel_event = Event()
+    cancel_event.set()
+
+    with pytest.raises(AnalysisCancelledError):
+        analyze_pgn_game(engine, FOOLS_MATE_PGN, depth=8, cancel_event=cancel_event)
+
+    assert engine.calls == []
+
+
+def test_analyze_game_stops_when_client_disconnects() -> None:
+    engine = _BlockingEngine()
+    app = create_app(engine=engine)
+    app.state.engine = engine
+    body = GameAnalyzeRequest(pgn=FOOLS_MATE_PGN, depth=8).model_dump_json().encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/analyze/game",
+        "raw_path": b"/api/analyze/game",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"content-type", b"application/json")],
+        "client": ("test", 1),
+        "server": ("test", 80),
+    }
+
+    async def run() -> None:
+        body_sent = False
+
+        async def receive() -> dict[str, object]:
+            nonlocal body_sent
+            if not body_sent:
+                body_sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            return {"type": "http.disconnect"}
+
+        async def send(message: dict[str, object]) -> None:
+            pass
+
+        request = asyncio.create_task(app(scope, receive, send))
+        assert await asyncio.to_thread(engine.started.wait, 5)
+        await asyncio.sleep(0.1)  # Let the disconnect watcher run.
+        engine.release.set()
+        await request
+
+    asyncio.run(run())
+
+    assert len(engine.calls) == 1

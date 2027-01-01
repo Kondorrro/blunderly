@@ -2,6 +2,7 @@
 
 import io
 import math
+from threading import Event
 
 import chess
 import chess.pgn
@@ -28,6 +29,10 @@ _PIECE_VALUES: dict[chess.PieceType, int] = {
 
 class InvalidPgnError(ValueError):
     """Raised when a PGN string cannot be parsed into a valid playable game."""
+
+
+class AnalysisCancelledError(Exception):
+    """Raised when a game analysis is cancelled before it completes."""
 
 
 def score_to_white_cp(
@@ -177,8 +182,18 @@ def analyze_pgn_game(
     engine: StockfishEngine,
     pgn_text: str,
     depth: int,
+    cancel_event: Event | None = None,
 ) -> GameAnalyzeResponse:
-    """Parse a PGN game, evaluate every position once, and classify all mainline moves."""
+    """Parse a PGN game, evaluate every position once, and classify all mainline moves.
+
+    Setting ``cancel_event`` stops the analysis before the next position is evaluated.
+    """
+
+    def evaluate(position: chess.Board) -> EngineLine:
+        if cancel_event is not None and cancel_event.is_set():
+            raise AnalysisCancelledError("Game analysis was cancelled.")
+        return _top_line(engine.analyze(position, depth, multipv=1))
+
     game = _parse_pgn(pgn_text)
     board = game.board()
     if not board.is_valid():
@@ -193,7 +208,7 @@ def analyze_pgn_game(
 
     # Evaluate every position once: positions[0] is before move 1, positions[N] is after move N.
     positions: list[tuple[chess.Board, EngineLine]] = []
-    positions.append((board.copy(stack=False), _top_line(engine.analyze(board, depth, multipv=1))))
+    positions.append((board.copy(stack=False), evaluate(board)))
 
     move_records: list[tuple[int, int, str, str, str, str, str]] = []
     for ply, move in enumerate(mainline_moves, start=1):
@@ -205,9 +220,7 @@ def analyze_pgn_game(
         board.push(move)
         fen_after = board.fen()
         move_records.append((ply, move_number, color, san, uci, fen_before, fen_after))
-        positions.append(
-            (board.copy(stack=False), _top_line(engine.analyze(board, depth, multipv=1)))
-        )
+        positions.append((board.copy(stack=False), evaluate(board)))
 
     analyzed_moves: list[AnalyzedMove] = []
     for idx, (ply, move_number, color, san, uci, fen_before, fen_after) in enumerate(move_records):
