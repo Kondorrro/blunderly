@@ -6,9 +6,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import analyze, health
+from app.api.routes import analyze, games, health
 from app.core.config import get_settings
 from app.engine.stockfish import EngineUnavailableError, StockfishEngine
+from app.storage.games import GameStore
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ def create_app(engine: StockfishEngine | None = None) -> FastAPI:
             active_engine.close()
 
     application = FastAPI(title=settings.app_name, lifespan=lifespan)
+    application.state.games = GameStore(settings.database_path)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
@@ -46,6 +48,7 @@ def create_app(engine: StockfishEngine | None = None) -> FastAPI:
 
     application.include_router(health.router, prefix="/api")
     application.include_router(analyze.router, prefix="/api")
+    application.include_router(games.router, prefix="/api")
     if settings.frontend_dist is not None:
         # Mounted last so it does not shadow the API routes.
         application.mount("/", StaticFiles(directory=settings.frontend_dist, html=True))

@@ -42,6 +42,7 @@ npm run build               # Type-check (tsc -b) and build production bundle
 - **Game & Move Analysis**:
   - `backend/app/engine/stockfish.py` wraps the native Stockfish UCI engine.
   - `backend/app/services/game_analysis.py` parses PGNs, evaluates positions, and classifies moves (`brilliant`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`).
+  - `backend/app/storage/games.py` saves analyzed games in SQLite (`data/blunderly.db`). Tests use a temporary database (`backend/tests/conftest.py`).
   - `frontend/src/hooks/useChessAnalysis.ts` manages board state, live position analysis, and PGN game review.
 - **UI Components**:
   - Keep board rendering in `frontend/src/components/ChessBoardView.tsx` and move classification badges/legend in `frontend/src/components/MoveClassificationBadge.tsx`.

@@ -1,7 +1,10 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import DirectoryPath
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
@@ -21,6 +24,8 @@ class Settings(BaseSettings):
 
     # Directory with the built frontend to serve at "/"; unset in development.
     frontend_dist: DirectoryPath | None = None
+
+    database_path: Path = _PROJECT_ROOT / "data" / "blunderly.db"
 
     stockfish_path: str = "stockfish"
     stockfish_threads: int = 2

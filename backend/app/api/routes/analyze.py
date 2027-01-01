@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from threading import Event
@@ -16,6 +17,9 @@ from app.schemas.analysis import (
     GameAnalyzeResponse,
 )
 from app.services.game_analysis import InvalidPgnError, analyze_pgn_game
+from app.storage.games import GameStore, GameStoreError
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["analysis"])
 
@@ -99,12 +103,13 @@ async def analyze_position(payload: AnalyzeRequest, request: Request) -> Analyze
 
 @router.post("/analyze/game", response_model=GameAnalyzeResponse)
 async def analyze_game(payload: GameAnalyzeRequest, request: Request) -> GameAnalyzeResponse:
-    """Analyze a full chess game provided in PGN notation."""
+    """Analyze a full chess game provided in PGN notation and save it."""
     engine: StockfishEngine = request.app.state.engine
+    store: GameStore = request.app.state.games
 
     try:
         async with _cancel_event_for(request) as cancel_event:
-            return await asyncio.to_thread(
+            analysis = await asyncio.to_thread(
                 analyze_pgn_game, engine, payload.pgn, payload.depth, cancel_event
             )
     except AnalysisCancelledError as exc:
@@ -120,3 +125,10 @@ async def analyze_game(payload: GameAnalyzeRequest, request: Request) -> GameAna
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
+
+    try:
+        analysis.game_id = await asyncio.to_thread(store.save, payload.pgn.strip(), analysis)
+    except GameStoreError as exc:
+        # The analysis took a while, so still return it; a null game_id tells the client.
+        logger.warning("Could not save the analyzed game: %s", exc)
+    return analysis

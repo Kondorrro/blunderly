@@ -120,6 +120,10 @@ class SideSummary(BaseModel):
 class GameAnalyzeResponse(BaseModel):
     """Complete analysis result for a PGN game."""
 
+    game_id: int | None = Field(
+        default=None,
+        description="Id of the saved game, or null if it could not be saved.",
+    )
     metadata: GameMetadata
     initial_fen: str
     initial_eval_cp: int | None = None

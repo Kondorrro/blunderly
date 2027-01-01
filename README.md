@@ -10,6 +10,7 @@ Web application for analyzing chess games using the **Stockfish** engine (UCI pr
 - **Full Game Analysis**: Stockfish evaluates every move, calculates per-side accuracy, and marks each move with classification badges (`brilliant`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`).
 - **Interactive Engine Lines**: Explore multiple engine variations (`MultiPV`), hover over lines to preview candidate moves on the board, and click a line to play it.
 - **Variations**: Play your own moves from any point in a loaded game, then return to the original game with its analysis intact.
+- **Saved Games**: Every game loaded from PGN is saved with its analysis, so you can find it by player and reopen it without analyzing it again.
 - **Board Options**: Flip the board and switch between piece sets.
 
 ## Architecture
@@ -37,7 +38,8 @@ Blunderly/
 │   │   │   └── routes/      # REST API endpoints
 │   │   ├── engine/          # Stockfish UCI adapter
 │   │   ├── schemas/         # Pydantic models (request/response)
-│   │   └── services/        # Game analysis logic
+│   │   ├── services/        # Game analysis logic
+│   │   └── storage/         # SQLite database of saved games
 │   └── tests/               # Backend tests
 └── frontend/
     ├── index.html
@@ -91,6 +93,7 @@ The backend reads these settings from `.env` or from environment variables:
 | `STOCKFISH_THREADS` | `2` | Number of engine threads |
 | `STOCKFISH_HASH_MB` | `128` | Engine hash table size in MB |
 | `STOCKFISH_DEPTH` | `18` | Search depth for `/api/analyze` requests that do not set one |
+| `DATABASE_PATH` | `data/blunderly.db` in the project root | SQLite file with saved games |
 | `CORS_ORIGINS` | `http://localhost:5180` | Comma-separated origins allowed to call the API directly |
 
 ## Running Locally
@@ -129,6 +132,12 @@ npm run dev
 
 If Stockfish crashes, the backend restarts it automatically.
 
+### Saved games
+
+Games are stored in `data/blunderly.db`, which Git ignores. To back them up, copy that file
+while the app is stopped. Loading the same game again does not create a copy; its analysis is
+replaced unless the saved one is deeper.
+
 ## API
 
 Interactive documentation is available at <http://localhost:8000/docs> while the backend is running.
@@ -137,7 +146,10 @@ Interactive documentation is available at <http://localhost:8000/docs> while the
 | --- | --- |
 | `GET /api/health` | Liveness check |
 | `POST /api/analyze` | Analyze a FEN position (`fen`, optional `depth` 1–30 and `multipv` 1–5) |
-| `POST /api/analyze/game` | Analyze a PGN game of up to 200 half-moves (`pgn`, optional `depth` 1–22, default 12) |
+| `POST /api/analyze/game` | Analyze a PGN game of up to 200 half-moves (`pgn`, optional `depth` 1–22, default 12) and save it |
+| `GET /api/games` | List saved games, newest first (optional `player`, `limit` 1–100, `offset`) |
+| `GET /api/games/{id}` | Saved game with its PGN and analysis |
+| `DELETE /api/games/{id}` | Delete a saved game |
 
 Example:
 ```bash

@@ -41,3 +41,6 @@ Thumbs.db
 # Local engine binaries
 engines/
 *.exe
+
+# Saved games
+/data/

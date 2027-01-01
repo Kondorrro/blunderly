@@ -1,0 +1,155 @@
+"""SQLite storage for analyzed games."""
+
+import hashlib
+import json
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+
+from app.schemas.analysis import GameAnalyzeResponse
+from app.schemas.games import SavedGame, SavedGameList, SavedGameSummary
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS games (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fingerprint TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    white TEXT NOT NULL,
+    black TEXT NOT NULL,
+    event TEXT NOT NULL,
+    date TEXT NOT NULL,
+    result TEXT NOT NULL,
+    white_accuracy REAL NOT NULL,
+    black_accuracy REAL NOT NULL,
+    depth INTEGER NOT NULL,
+    ply_count INTEGER NOT NULL,
+    pgn TEXT NOT NULL,
+    analysis TEXT NOT NULL
+)
+"""
+_SUMMARY_COLUMNS = (
+    "id, created_at, white, black, event, date, result, "
+    "white_accuracy, black_accuracy, depth, ply_count"
+)
+_PLAYER_FILTER = "instr(casefold(white), :player) > 0 OR instr(casefold(black), :player) > 0"
+
+
+class GameStoreError(RuntimeError):
+    """Raised when the game database cannot be read or written."""
+
+
+class GameStore:
+    """Saved games in a single SQLite file, created on first use."""
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Open a connection for one transaction; each call may come from another thread."""
+        connection: sqlite3.Connection | None = None
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(self._path)
+            connection.row_factory = sqlite3.Row
+            # SQLite's own case folding only covers ASCII, which misses names like "Łukasz".
+            connection.create_function("casefold", 1, str.casefold, deterministic=True)
+            with connection:
+                connection.execute(_SCHEMA)
+                yield connection
+        except (sqlite3.Error, OSError) as exc:
+            raise GameStoreError(f"Game database is unavailable: {exc}") from exc
+        finally:
+            if connection is not None:
+                connection.close()
+
+    def save(self, pgn: str, analysis: GameAnalyzeResponse) -> int:
+        """Save a game and return its id.
+
+        A game that is already stored keeps its id, and its analysis is replaced
+        unless the stored one is deeper.
+        """
+        metadata = analysis.metadata
+        fingerprint = _fingerprint(analysis)
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO games (
+                    fingerprint, created_at, white, black, event, date, result,
+                    white_accuracy, black_accuracy, depth, ply_count, pgn, analysis
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (fingerprint) DO UPDATE SET
+                    event = excluded.event,
+                    result = excluded.result,
+                    white_accuracy = excluded.white_accuracy,
+                    black_accuracy = excluded.black_accuracy,
+                    depth = excluded.depth,
+                    pgn = excluded.pgn,
+                    analysis = excluded.analysis
+                WHERE excluded.depth >= games.depth
+                """,
+                (
+                    fingerprint,
+                    datetime.now(UTC).isoformat(timespec="seconds"),
+                    metadata.white,
+                    metadata.black,
+                    metadata.event,
+                    metadata.date,
+                    metadata.result,
+                    analysis.white.accuracy,
+                    analysis.black.accuracy,
+                    analysis.depth,
+                    len(analysis.moves),
+                    pgn,
+                    analysis.model_dump_json(exclude={"game_id"}),
+                ),
+            )
+            row = connection.execute(
+                "SELECT id FROM games WHERE fingerprint = ?", (fingerprint,)
+            ).fetchone()
+            return row["id"]
+
+    def list(self, player: str = "", limit: int = 20, offset: int = 0) -> SavedGameList:
+        """Return saved games, newest first, optionally only those of a matching player."""
+        where = f"WHERE {_PLAYER_FILTER}" if player else ""
+        params = {"player": player.casefold(), "limit": limit, "offset": offset}
+        with self._connect() as connection:
+            total = connection.execute(f"SELECT COUNT(*) FROM games {where}", params).fetchone()[0]
+            rows = connection.execute(
+                f"SELECT {_SUMMARY_COLUMNS} FROM games {where} "
+                "ORDER BY id DESC LIMIT :limit OFFSET :offset",
+                params,
+            ).fetchall()
+        return SavedGameList(games=[SavedGameSummary(**row) for row in rows], total=total)
+
+    def get(self, game_id: int) -> SavedGame | None:
+        """Return a saved game with its full analysis."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT id, pgn, analysis FROM games WHERE id = ?", (game_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        analysis = GameAnalyzeResponse.model_validate_json(row["analysis"])
+        analysis.game_id = row["id"]
+        return SavedGame(id=row["id"], pgn=row["pgn"], analysis=analysis)
+
+    def delete(self, game_id: int) -> bool:
+        """Delete a game and return whether it existed."""
+        with self._connect() as connection:
+            return connection.execute("DELETE FROM games WHERE id = ?", (game_id,)).rowcount > 0
+
+
+def _fingerprint(analysis: GameAnalyzeResponse) -> str:
+    """Identify a game by its players, date, starting position and moves."""
+    metadata = analysis.metadata
+    identity = [
+        metadata.white,
+        metadata.black,
+        metadata.date,
+        analysis.initial_fen,
+        [move.uci for move in analysis.moves],
+    ]
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
