@@ -77,6 +77,8 @@ export interface SideSummary {
 }
 
 export interface GameAnalyzeResponse {
+  /** Id of the saved game, or null if it could not be saved. */
+  game_id: number | null;
   metadata: GameMetadata;
   initial_fen: string;
   initial_eval_cp: number | null;

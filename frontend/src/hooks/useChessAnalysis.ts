@@ -11,6 +11,7 @@ import type {
   MoveClassification,
   Side,
 } from "../types/analysis";
+import type { SavedGame } from "../types/games";
 
 const DEFAULT_DEPTH = 15;
 const DEFAULT_GAME_DEPTH = 12;
@@ -86,6 +87,7 @@ export interface MoveBadge {
 }
 
 interface SavedPgnGame {
+  pgn: string;
   fens: string[];
   sanMoves: string[];
   uciMoves: string[];
@@ -313,6 +315,39 @@ export function useChessAnalysis() {
     }
   }, []);
 
+  const showGame = useCallback((pgn: string, result: GameAnalyzeResponse) => {
+    const nextFens = [result.initial_fen, ...result.moves.map((move) => move.fen_after)];
+    const nextMoves = result.moves.map((move) => move.san);
+    const nextUcis = result.moves.map((move) => move.uci);
+    setGameAnalysis(result);
+    setSavedPgnGame({
+      pgn,
+      fens: nextFens,
+      sanMoves: nextMoves,
+      uciMoves: nextUcis,
+      gameAnalysis: result,
+    });
+    setPgnBranchIndex(null);
+    setFens(nextFens);
+    setSanMoves(nextMoves);
+    setUciMoves(nextUcis);
+    setCurrentIndex(0);
+    setFenError(null);
+    setAnalysis(null);
+    setAnalyzedFen(null);
+    setAnalysisError(null);
+  }, []);
+
+  const openGame = useCallback(
+    (game: SavedGame) => {
+      gameAbortRef.current?.abort();
+      setIsAnalyzingGame(false);
+      setGameError(null);
+      showGame(game.pgn, game.analysis);
+    },
+    [showGame]
+  );
+
   const analyzePgn = useCallback(
     async (rawPgn: string, searchDepth = gameDepth): Promise<boolean> => {
       const trimmed = rawPgn.trim();
@@ -336,25 +371,7 @@ export function useChessAnalysis() {
         if (controller.signal.aborted) {
           return false;
         }
-        const nextFens = [result.initial_fen, ...result.moves.map((move) => move.fen_after)];
-        const nextMoves = result.moves.map((move) => move.san);
-        const nextUcis = result.moves.map((move) => move.uci);
-        setGameAnalysis(result);
-        setSavedPgnGame({
-          fens: nextFens,
-          sanMoves: nextMoves,
-          uciMoves: nextUcis,
-          gameAnalysis: result,
-        });
-        setPgnBranchIndex(null);
-        setFens(nextFens);
-        setSanMoves(nextMoves);
-        setUciMoves(nextUcis);
-        setCurrentIndex(0);
-        setFenError(null);
-        setAnalysis(null);
-        setAnalyzedFen(null);
-        setAnalysisError(null);
+        showGame(trimmed, result);
         return true;
       } catch (err) {
         if (controller.signal.aborted) {
@@ -368,8 +385,14 @@ export function useChessAnalysis() {
         }
       }
     },
-    [gameDepth]
+    [gameDepth, showGame]
   );
+
+  const reanalyzeGame = useCallback(() => {
+    if (savedPgnGame) {
+      void analyzePgn(savedPgnGame.pgn);
+    }
+  }, [savedPgnGame, analyzePgn]);
 
   const clearGameAnalysis = useCallback(() => {
     setGameAnalysis(null);
@@ -537,6 +560,8 @@ export function useChessAnalysis() {
     loadFen,
     flipBoard,
     analyzePgn,
+    openGame,
+    reanalyzeGame,
     clearGameAnalysis,
     runAnalysis: () => runAnalysis(currentFen, depth, multipv),
   };

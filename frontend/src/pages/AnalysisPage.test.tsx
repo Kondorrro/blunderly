@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { analyzeGame, analyzePosition } from "../api/analysis";
-import { makeAnalysis, makeGame } from "../test/fixtures";
+import { getGame, listGames } from "../api/games";
+import { makeAnalysis, makeGame, makeSummary } from "../test/fixtures";
 import { AnalysisPage } from "./AnalysisPage";
 
 vi.mock("../api/analysis", () => ({ analyzePosition: vi.fn(), analyzeGame: vi.fn() }));
+vi.mock("../api/games", () => ({ listGames: vi.fn(), getGame: vi.fn(), deleteGame: vi.fn() }));
 // The real board relies on layout and drag and drop, which jsdom does not provide.
 vi.mock("../components/ChessBoardView", () => ({
   ChessBoardView: ({ fen }: { fen: string }) => <div data-testid="board">{fen}</div>,
@@ -15,6 +17,7 @@ vi.mock("../components/ChessBoardView", () => ({
 beforeEach(() => {
   window.localStorage.clear();
   vi.mocked(analyzeGame).mockReset();
+  vi.mocked(listGames).mockReset().mockResolvedValue({ games: [], total: 0 });
   vi.mocked(analyzePosition).mockImplementation(async ({ fen }) =>
     makeAnalysis(fen, { best_move: "e2e4", pv_uci: ["e2e4"], pv_san: ["e4"] })
   );
@@ -56,6 +59,38 @@ describe("AnalysisPage", () => {
 
     expect(await screen.findByText("Invalid PGN")).toBeTruthy();
     expect(input.value).toBe("broken");
+  });
+
+  it("opens a saved game without analyzing it, then analyzes it again on request", async () => {
+    const game = makeGame([["d4", "best"]]);
+    vi.mocked(listGames).mockResolvedValue({ games: [makeSummary({ id: 7 })], total: 1 });
+    vi.mocked(getGame).mockResolvedValue({ id: 7, pgn: "1. d4 *", analysis: game });
+    vi.mocked(analyzeGame).mockResolvedValue(game);
+    const user = userEvent.setup();
+    render(<AnalysisPage />);
+
+    await user.click(await screen.findByRole("button", { name: /^Alice vs Bob/ }));
+    await user.click(await screen.findByRole("button", { name: /^d4/ }));
+    expect(boardFen()).toBe(game.moves[0].fen_after);
+    expect(getGame).toHaveBeenCalledWith(7);
+    expect(analyzeGame).not.toHaveBeenCalled();
+
+    await user.selectOptions(screen.getByLabelText("PGN analysis depth"), "16");
+    await user.click(screen.getByRole("button", { name: "Analyze again at depth 16" }));
+    expect(vi.mocked(analyzeGame).mock.calls[0][0]).toEqual({ pgn: "1. d4 *", depth: 16 });
+  });
+
+  it("refreshes the saved games after an analysis and warns if saving failed", async () => {
+    vi.mocked(analyzeGame).mockResolvedValue({ ...makeGame([["d4", "best"]]), game_id: null });
+    const user = userEvent.setup();
+    render(<AnalysisPage />);
+    await waitFor(() => expect(listGames).toHaveBeenCalledTimes(1));
+
+    await user.type(screen.getByLabelText("PGN game"), "1. d4 *");
+    await user.click(screen.getByRole("button", { name: "Load and analyze" }));
+
+    expect(await screen.findByText(/could not be saved/)).toBeTruthy();
+    await waitFor(() => expect(listGames).toHaveBeenCalledTimes(2));
   });
 
   it("plays an engine line when it is clicked", async () => {

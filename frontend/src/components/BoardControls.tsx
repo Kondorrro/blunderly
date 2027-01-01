@@ -28,6 +28,7 @@ interface BoardControlsProps {
   onLoadFen: (fen: string) => boolean;
   onGameDepthChange: (depth: number) => void;
   onAnalyzePgn: (pgn: string) => Promise<boolean>;
+  onReanalyzeGame: () => void;
 }
 
 export function BoardControls({
@@ -54,6 +55,7 @@ export function BoardControls({
   onLoadFen,
   onGameDepthChange,
   onAnalyzePgn,
+  onReanalyzeGame,
 }: BoardControlsProps) {
   const [fenInput, setFenInput] = useState("");
   const [pgnInput, setPgnInput] = useState("");
@@ -241,6 +243,17 @@ export function BoardControls({
             <strong>{gameAnalysis.metadata.white} vs {gameAnalysis.metadata.black}</strong>
             <span>{gameAnalysis.moves.length} half-moves · {gameAnalysis.metadata.result} · depth {gameAnalysis.depth}</span>
             <span>Accuracy: White {gameAnalysis.white.accuracy}% · Black {gameAnalysis.black.accuracy}%</span>
+            {gameAnalysis.game_id === null && (
+              <span className="field-error">The game was analyzed but could not be saved.</span>
+            )}
+            <button
+              type="button"
+              className="btn pgn-summary__again"
+              onClick={onReanalyzeGame}
+              disabled={isAnalyzingGame}
+            >
+              Analyze again at depth {gameDepth}
+            </button>
           </div>
         )}
       </section>

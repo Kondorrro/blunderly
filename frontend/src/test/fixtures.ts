@@ -8,6 +8,7 @@ import type {
   MoveClassification,
   SideSummary,
 } from "../types/analysis";
+import type { SavedGameSummary } from "../types/games";
 
 export function makeLine(overrides: Partial<AnalysisLine> = {}): AnalysisLine {
   return {
@@ -72,6 +73,7 @@ export function makeGame(
     };
   });
   return {
+    game_id: 1,
     metadata: { white: "Alice", black: "Bob", event: "", date: "", result: "*" },
     initial_fen: initialFen,
     initial_eval_cp: 0,
@@ -80,5 +82,22 @@ export function makeGame(
     moves: analyzed,
     white: EMPTY_SUMMARY,
     black: EMPTY_SUMMARY,
+  };
+}
+
+export function makeSummary(overrides: Partial<SavedGameSummary> = {}): SavedGameSummary {
+  return {
+    id: 1,
+    created_at: "2027-01-01T12:00:00+00:00",
+    white: "Alice",
+    black: "Bob",
+    event: "",
+    date: "2026.12.31",
+    result: "1-0",
+    white_accuracy: 91.5,
+    black_accuracy: 80,
+    depth: 12,
+    ply_count: 40,
+    ...overrides,
   };
 }

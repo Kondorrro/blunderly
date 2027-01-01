@@ -7,6 +7,7 @@ import { BoardControls } from "../components/BoardControls";
 import { ChessBoardView } from "../components/ChessBoardView";
 import { EvalBar } from "../components/EvalBar";
 import { MoveClassificationLegend } from "../components/MoveClassificationBadge";
+import { SavedGames } from "../components/SavedGames";
 import { DEFAULT_PIECE_SET, isPieceSetId, type PieceSetId } from "../components/pieceSets";
 import { useChessAnalysis } from "../hooks/useChessAnalysis";
 
@@ -120,10 +121,18 @@ export function AnalysisPage() {
           onLoadFen={chess.loadFen}
           onGameDepthChange={chess.setGameDepth}
           onAnalyzePgn={chess.analyzePgn}
+          onReanalyzeGame={chess.reanalyzeGame}
         />
 
         <MoveClassificationLegend />
       </aside>
+
+      <SavedGames
+        openGameId={chess.gameAnalysis?.game_id ?? null}
+        refreshKey={chess.gameAnalysis}
+        disabled={chess.isAnalyzingGame}
+        onOpen={chess.openGame}
+      />
     </div>
   );
 }

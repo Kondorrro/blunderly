@@ -4,8 +4,7 @@ import type {
   GameAnalyzeRequest,
   GameAnalyzeResponse,
 } from "../types/analysis";
-
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+import { request } from "./client";
 
 async function postJson<TResponse>(
   path: string,
@@ -13,26 +12,16 @@ async function postJson<TResponse>(
   fallbackMessage: string,
   signal?: AbortSignal
 ): Promise<TResponse> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-  });
-
-  if (!response.ok) {
-    let message = `${fallbackMessage} (HTTP ${response.status}).`;
-    try {
-      const errorBody = (await response.json()) as { detail?: unknown };
-      if (typeof errorBody.detail === "string" && errorBody.detail.trim()) {
-        message = errorBody.detail;
-      }
-    } catch {
-      // Keep default error message when body is not JSON.
-    }
-    throw new Error(message);
-  }
-
+  const response = await request(
+    path,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    },
+    fallbackMessage
+  );
   return (await response.json()) as TResponse;
 }
 
