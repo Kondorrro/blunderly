@@ -60,20 +60,34 @@ describe("SavedGames", () => {
     expect(listGamesMock.mock.lastCall?.[0]).toMatchObject({ offset: 10 });
   });
 
-  it("deletes a game only after confirmation", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+  it("deletes a game after answering Yes", async () => {
     const user = userEvent.setup();
     setup();
-    const button = await screen.findByRole("button", { name: "Delete Alice vs Bob" });
-
-    await user.click(button);
+    await user.click(await screen.findByRole("button", { name: "Delete Alice vs Bob" }));
+    expect(screen.getByRole("dialog", { name: "Delete this game?" })).toBeTruthy();
     expect(deleteGame).not.toHaveBeenCalled();
-    listGamesMock.mockResolvedValue({ games: [], total: 0 });
-    await user.click(button);
 
-    expect(confirm).toHaveBeenCalledTimes(2);
+    listGamesMock.mockResolvedValue({ games: [], total: 0 });
+    await user.click(screen.getByRole("button", { name: "Yes" }));
+
     expect(deleteGame).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(screen.queryByText("Alice vs Bob")).toBeNull());
+  });
+
+  it.each([
+    ["No is clicked", () => fireEvent.click(screen.getByRole("button", { name: "No" }))],
+    // Browsers fire "cancel" on the dialog when Escape is pressed.
+    ["Escape is pressed", () => fireEvent(screen.getByRole("dialog"), new Event("cancel"))],
+    ["the backdrop is clicked", () => fireEvent.click(screen.getByRole("dialog"))],
+  ])("keeps the game when %s", async (_name, dismiss) => {
+    setup();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Alice vs Bob" }));
+    dismiss();
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(deleteGame).not.toHaveBeenCalled();
+    expect(screen.getByText("Alice vs Bob")).toBeTruthy();
   });
 
   it("shows an error when a game cannot be opened", async () => {

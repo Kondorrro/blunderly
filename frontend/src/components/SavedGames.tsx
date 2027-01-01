@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { deleteGame, getGame, listGames } from "../api/games";
+import { ConfirmDialog } from "./ConfirmDialog";
 import type { SavedGame, SavedGameList, SavedGameSummary } from "../types/games";
 
 const PAGE_SIZE = 10;
@@ -30,6 +31,7 @@ export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGa
   const [reloadCount, setReloadCount] = useState(0);
   const [list, setList] = useState<SavedGameList | null>(null);
   const [isBusy, setIsBusy] = useState(false);
+  const [gameToDelete, setGameToDelete] = useState<SavedGameSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -81,9 +83,7 @@ export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGa
   const handleOpen = (id: number) => run(async () => onOpen(await getGame(id)));
 
   const handleDelete = (game: SavedGameSummary) => {
-    if (!window.confirm(`Delete ${game.white} vs ${game.black} from saved games?`)) {
-      return;
-    }
+    setGameToDelete(null);
     void run(async () => {
       await deleteGame(game.id);
       setReloadCount((count) => count + 1);
@@ -144,7 +144,7 @@ export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGa
               <button
                 type="button"
                 className="btn btn--danger saved-game__delete"
-                onClick={() => handleDelete(game)}
+                onClick={() => setGameToDelete(game)}
                 disabled={isBusy}
                 aria-label={`Delete ${game.white} vs ${game.black}`}
                 title="Delete"
@@ -177,6 +177,14 @@ export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGa
             Older
           </button>
         </div>
+      )}
+      {gameToDelete && (
+        <ConfirmDialog
+          title="Delete this game?"
+          message={`${gameToDelete.white} vs ${gameToDelete.black} and its analysis will be removed from My games.`}
+          onYes={() => handleDelete(gameToDelete)}
+          onNo={() => setGameToDelete(null)}
+        />
       )}
     </section>
   );
