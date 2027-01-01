@@ -147,7 +147,7 @@ Interactive documentation is available at <http://localhost:8000/docs> while the
 | `GET /api/health` | Liveness check |
 | `POST /api/analyze` | Analyze a FEN position (`fen`, optional `depth` 1–30 and `multipv` 1–5) |
 | `POST /api/analyze/game` | Analyze a PGN game of up to 200 half-moves (`pgn`, optional `depth` 1–22, default 12) and save it |
-| `GET /api/games` | List saved games, newest first (optional `player`, `limit` 1–100, `offset`) |
+| `GET /api/games` | List saved games, most recently played first (optional `player`, `limit` 1–100, `offset`) |
 | `GET /api/games/{id}` | Saved game with its PGN and analysis |
 | `DELETE /api/games/{id}` | Delete a saved game |
 

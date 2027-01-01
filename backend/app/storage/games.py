@@ -35,6 +35,10 @@ _SUMMARY_COLUMNS = (
 )
 _PLAYER_FILTER = "instr(casefold(white), :player) > 0 OR instr(casefold(black), :player) > 0"
 
+# PGN dates look like "2026.12.31", with "?" for unknown parts. Turning those into zeros
+# sorts games with an unknown date last.
+_PLAYED_ON = "replace(replace(date, '?', '0'), '-', '.')"
+
 
 class GameStoreError(RuntimeError):
     """Raised when the game database cannot be read or written."""
@@ -112,14 +116,17 @@ class GameStore:
             return row["id"]
 
     def list(self, player: str = "", limit: int = 20, offset: int = 0) -> SavedGameList:
-        """Return saved games, newest first, optionally only those of a matching player."""
+        """Return saved games, most recently played first, optionally filtered by player.
+
+        Games played on the same day are ordered by when they were added.
+        """
         where = f"WHERE {_PLAYER_FILTER}" if player else ""
         params = {"player": player.casefold(), "limit": limit, "offset": offset}
         with self._connect() as connection:
             total = connection.execute(f"SELECT COUNT(*) FROM games {where}", params).fetchone()[0]
             rows = connection.execute(
                 f"SELECT {_SUMMARY_COLUMNS} FROM games {where} "
-                "ORDER BY id DESC LIMIT :limit OFFSET :offset",
+                f"ORDER BY {_PLAYED_ON} DESC, id DESC LIMIT :limit OFFSET :offset",
                 params,
             ).fetchall()
         return SavedGameList(games=[SavedGameSummary(**row) for row in rows], total=total)

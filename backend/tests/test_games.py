@@ -32,8 +32,13 @@ def client(engine: _CountingEngine) -> Iterator[TestClient]:
         yield test_client
 
 
-def _pgn(white: str = "Alice", black: str = "Bob", moves: str = "1. e4 e5 *") -> str:
-    return f'[White "{white}"]\n[Black "{black}"]\n[Date "2026.12.31"]\n\n{moves}'
+def _pgn(
+    white: str = "Alice",
+    black: str = "Bob",
+    moves: str = "1. e4 e5 *",
+    date: str = "2026.12.31",
+) -> str:
+    return f'[White "{white}"]\n[Black "{black}"]\n[Date "{date}"]\n\n{moves}'
 
 
 def _analyze(client: TestClient, pgn: str, depth: int = 8) -> dict:
@@ -61,7 +66,7 @@ def test_games_survive_a_restart(client: TestClient) -> None:
         assert restarted.get("/api/games").json()["total"] == 1
 
 
-def test_list_is_newest_first_and_paginated(client: TestClient) -> None:
+def test_same_day_games_are_last_added_first_and_paginated(client: TestClient) -> None:
     for white in ("First", "Second", "Third"):
         _analyze(client, _pgn(white=white))
 
@@ -72,6 +77,23 @@ def test_list_is_newest_first_and_paginated(client: TestClient) -> None:
     assert [game["white"] for game in page["games"]] == ["Third", "Second"]
     assert [game["white"] for game in rest["games"]] == ["First"]
     assert page["games"][0]["ply_count"] == 2
+
+
+def test_list_is_sorted_by_date_played_with_unknown_dates_last(client: TestClient) -> None:
+    dates = ["2026.05.01", "????.??.??", "2026.12.30", "2026.??.??", "2025.12.31", "2026.05.??"]
+    for date in dates:
+        _analyze(client, _pgn(date=date))
+
+    games = client.get("/api/games").json()["games"]
+
+    assert [game["date"] for game in games] == [
+        "2026.12.30",
+        "2026.05.01",
+        "2026.05.??",
+        "2026.??.??",
+        "2025.12.31",
+        "????.??.??",
+    ]
 
 
 @pytest.mark.parametrize(

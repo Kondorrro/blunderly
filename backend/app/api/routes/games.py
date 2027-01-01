@@ -25,7 +25,7 @@ def list_games(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     offset: Annotated[int, Query(ge=0, le=2**63 - 1)] = 0,
 ) -> SavedGameList:
-    """List saved games, newest first."""
+    """List saved games, most recently played first."""
     store: GameStore = request.app.state.games
     try:
         return store.list(player=player.strip(), limit=limit, offset=offset)
