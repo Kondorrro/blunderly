@@ -27,6 +27,10 @@ class Settings(BaseSettings):
 
     database_path: Path = _PROJECT_ROOT / "data" / "blunderly.db"
 
+    # The user's own accounts, used to tell wins from losses in saved games.
+    chess_com_username: str = ""
+    lichess_username: str = ""
+
     stockfish_path: str = "stockfish"
     stockfish_threads: int = 2
     stockfish_hash_mb: int = 128
@@ -36,6 +40,11 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def usernames(self) -> list[str]:
+        names = (self.chess_com_username.strip(), self.lichess_username.strip())
+        return [name for name in names if name]
 
 
 @lru_cache

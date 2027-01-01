@@ -38,7 +38,7 @@ def create_app(engine: StockfishEngine | None = None) -> FastAPI:
             active_engine.close()
 
     application = FastAPI(title=settings.app_name, lifespan=lifespan)
-    application.state.games = GameStore(settings.database_path)
+    application.state.games = GameStore(settings.database_path, settings.usernames)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,

@@ -1,5 +1,7 @@
 import type { GameAnalyzeResponse } from "./analysis";
 
+export type Outcome = "win" | "loss" | "draw";
+
 export interface SavedGameSummary {
   id: number;
   created_at: string;
@@ -12,6 +14,8 @@ export interface SavedGameSummary {
   black_accuracy: number;
   depth: number;
   ply_count: number;
+  /** From the user's side; null if they did not play or the game is unfinished. */
+  outcome: Outcome | null;
 }
 
 export interface SavedGameList {

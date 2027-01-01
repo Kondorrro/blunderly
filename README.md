@@ -10,7 +10,7 @@ Web application for analyzing chess games using the **Stockfish** engine (UCI pr
 - **Full Game Analysis**: Stockfish evaluates every move, calculates per-side accuracy, and marks each move with classification badges (`brilliant`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`).
 - **Interactive Engine Lines**: Explore multiple engine variations (`MultiPV`), hover over lines to preview candidate moves on the board, and click a line to play it.
 - **Variations**: Play your own moves from any point in a loaded game, then return to the original game with its analysis intact.
-- **Saved Games**: Every game loaded from PGN is saved with its analysis, so you can reopen it without analyzing it again.
+- **Saved Games**: Every game loaded from PGN is saved with its analysis, so you can reopen it without analyzing it again. Set your username in `.env` to mark your wins, losses and draws.
 - **Board Options**: Flip the board and switch between piece sets.
 
 ## Architecture
@@ -95,6 +95,8 @@ The backend reads these settings from `.env` or from environment variables:
 | `STOCKFISH_DEPTH` | `18` | Search depth for `/api/analyze` requests that do not set one |
 | `STOCKFISH_TIMEOUT_SECONDS` | `60` | Time limit for analyzing one position; a slower search returns the depth it reached |
 | `DATABASE_PATH` | `data/blunderly.db` in the project root | SQLite file with saved games |
+| `CHESS_COM_USERNAME` | empty | Your Chess.com username, used to mark wins and losses in My games |
+| `LICHESS_USERNAME` | empty | Same for Lichess |
 | `CORS_ORIGINS` | `http://localhost:5180` | Comma-separated origins allowed to call the API directly |
 
 ## Running Locally

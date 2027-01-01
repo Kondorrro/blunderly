@@ -2,9 +2,15 @@ import { useEffect, useState } from "react";
 
 import { deleteGame, getGame, listGames } from "../api/games";
 import { ConfirmDialog } from "./ConfirmDialog";
-import type { SavedGame, SavedGameList, SavedGameSummary } from "../types/games";
+import type { Outcome, SavedGame, SavedGameList, SavedGameSummary } from "../types/games";
 
 const PAGE_SIZE = 10;
+
+const OUTCOME_META: Record<Outcome, { label: string; symbol: string }> = {
+  win: { label: "Win", symbol: "+" },
+  loss: { label: "Loss", symbol: "−" },
+  draw: { label: "Draw", symbol: "=" },
+};
 
 interface SavedGamesProps {
   /** Id of the game on the board, highlighted in the list. */
@@ -22,6 +28,20 @@ function errorMessage(err: unknown): string {
 /** Skip PGN dates with unknown parts, such as "????.??.??". */
 function formatDate(date: string): string | null {
   return date && !date.includes("?") ? date.replace(/\./g, "-") : null;
+}
+
+function OutcomeIcon({ outcome }: { outcome: Outcome }) {
+  const { label, symbol } = OUTCOME_META[outcome];
+  return (
+    <span
+      className={`outcome-icon outcome-icon--${outcome}`}
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      {symbol}
+    </span>
+  );
 }
 
 export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGamesProps) {
@@ -94,6 +114,7 @@ export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGa
               key={game.id}
               className={`saved-game ${game.id === openGameId ? "saved-game--open" : ""}`}
             >
+              {game.outcome && <OutcomeIcon outcome={game.outcome} />}
               <button
                 type="button"
                 className="saved-game__open"

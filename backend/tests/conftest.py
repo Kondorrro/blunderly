@@ -11,6 +11,9 @@ def database_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[P
     """Keep tests away from the user's saved games."""
     path = tmp_path / "data" / "games.db"
     monkeypatch.setenv("DATABASE_PATH", str(path))
+    # The developer's .env may set these.
+    monkeypatch.setenv("CHESS_COM_USERNAME", "")
+    monkeypatch.setenv("LICHESS_USERNAME", "")
     get_settings.cache_clear()
     yield path
     get_settings.cache_clear()

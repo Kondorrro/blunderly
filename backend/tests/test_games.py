@@ -5,6 +5,7 @@ import chess
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import get_settings
 from app.engine.stockfish import EngineLine, StockfishEngine
 from app.main import create_app
 
@@ -165,6 +166,45 @@ def test_list_filters_by_player(client: TestClient, query: str, expected: list[s
 
     assert [game["white"] for game in body["games"]] == expected
     assert body["total"] == len(expected)
+
+
+@pytest.mark.parametrize(
+    ("white", "black", "result", "expected"),
+    [
+        ("Me", "Bob", "1-0", "win"),
+        ("me", "Bob", "0-1", "loss"),
+        ("Bob", "ME", "0-1", "win"),
+        ("Bob", "Me", "1-0", "loss"),
+        ("Bob", "Me", "1/2-1/2", "draw"),
+        ("LiMe", "Bob", "1-0", "win"),
+        ("Me", "Bob", "*", None),
+        ("Alice", "Bob", "1-0", None),
+        ("Me", "LiMe", "1-0", None),
+    ],
+)
+def test_list_shows_the_outcome_for_the_configured_usernames(
+    engine: _CountingEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    white: str,
+    black: str,
+    result: str,
+    expected: str | None,
+) -> None:
+    monkeypatch.setenv("CHESS_COM_USERNAME", " Me ")
+    monkeypatch.setenv("LICHESS_USERNAME", "LiMe")
+    get_settings.cache_clear()
+    with TestClient(create_app(engine=engine)) as client:
+        _analyze(client, _pgn(white=white, black=black, moves=f"1. e4 e5 {result}"))
+        game = client.get("/api/games").json()["games"][0]
+
+    assert game["result"] == result
+    assert game["outcome"] == expected
+
+
+def test_outcome_is_unknown_without_a_username(client: TestClient) -> None:
+    _analyze(client, _pgn(moves="1. e4 e5 1-0"))
+
+    assert client.get("/api/games").json()["games"][0]["outcome"] is None
 
 
 def test_same_game_is_stored_once_and_keeps_the_deepest_analysis(client: TestClient) -> None:

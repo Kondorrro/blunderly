@@ -98,6 +98,7 @@ export function makeSummary(overrides: Partial<SavedGameSummary> = {}): SavedGam
     black_accuracy: 80,
     depth: 12,
     ply_count: 40,
+    outcome: null,
     ...overrides,
   };
 }

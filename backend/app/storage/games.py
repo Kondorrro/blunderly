@@ -4,13 +4,13 @@ import hashlib
 import json
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
 from app.schemas.analysis import GameAnalyzeResponse
-from app.schemas.games import SavedGame, SavedGameList, SavedGameSummary
+from app.schemas.games import Outcome, SavedGame, SavedGameList, SavedGameSummary
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
@@ -53,8 +53,9 @@ class GameStoreError(RuntimeError):
 class GameStore:
     """Saved games in a single SQLite file, created on first use."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, usernames: Iterable[str] = ()) -> None:
         self._path = path
+        self._usernames = frozenset(name.casefold() for name in usernames)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -154,7 +155,25 @@ class GameStore:
                 """,
                 params,
             ).fetchall()
-        return SavedGameList(games=[SavedGameSummary(**row) for row in rows], total=total)
+        games = [
+            SavedGameSummary(
+                **row, outcome=self._outcome(row["white"], row["black"], row["result"])
+            )
+            for row in rows
+        ]
+        return SavedGameList(games=games, total=total)
+
+    def _outcome(self, white: str, black: str, result: str) -> Outcome | None:
+        """Return the result from the user's side, if exactly one player is the user."""
+        is_white = white.casefold() in self._usernames
+        is_black = black.casefold() in self._usernames
+        if is_white == is_black:
+            return None
+        if result == "1/2-1/2":
+            return "draw"
+        if result not in ("1-0", "0-1"):
+            return None
+        return "win" if is_white == (result == "1-0") else "loss"
 
     def get(self, game_id: int) -> SavedGame | None:
         """Return a saved game with its full analysis."""

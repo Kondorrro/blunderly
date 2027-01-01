@@ -1,8 +1,12 @@
 """Pydantic schemas for games saved in the database."""
 
+from typing import Literal
+
 from pydantic import BaseModel
 
 from app.schemas.analysis import GameAnalyzeResponse
+
+Outcome = Literal["win", "loss", "draw"]
 
 
 class SavedGameSummary(BaseModel):
@@ -19,6 +23,8 @@ class SavedGameSummary(BaseModel):
     black_accuracy: float
     depth: int
     ply_count: int
+    # From the user's side; None if they did not play or the game is unfinished.
+    outcome: Outcome | None = None
 
 
 class SavedGameList(BaseModel):

@@ -33,6 +33,18 @@ describe("SavedGames", () => {
     expect(screen.getByText("1-0 · 91.5% / 80% · depth 12")).toBeTruthy();
   });
 
+  it.each([
+    ["win", "Win"],
+    ["loss", "Loss"],
+    ["draw", "Draw"],
+    [null, null],
+  ] as const)("shows an icon for outcome %s", async (outcome, label) => {
+    listGamesMock.mockResolvedValue({ games: [makeSummary({ outcome })], total: 1 });
+    setup();
+    await screen.findByText("Alice vs Bob");
+    expect(screen.queryByRole("img")?.getAttribute("aria-label") ?? null).toBe(label);
+  });
+
   it("explains an empty list", async () => {
     listGamesMock.mockResolvedValue({ games: [], total: 0 });
     setup();
