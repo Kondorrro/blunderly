@@ -15,6 +15,7 @@ import type {
 const DEFAULT_DEPTH = 15;
 const DEFAULT_GAME_DEPTH = 12;
 const DEFAULT_MULTIPV = 2;
+const AUTO_ANALYZE_DELAY_MS = 150;
 const INITIAL_FEN = new Chess().fen();
 const MATE_SCORE_CP = 1000;
 
@@ -167,7 +168,8 @@ export function useChessAnalysis() {
         }
         setAnalysisError(err instanceof Error ? err.message : "Failed to analyze position.");
       } finally {
-        if (abortControllerRef.current === controller) {
+        // Whoever aborts the request owns the loading state from then on.
+        if (!controller.signal.aborted) {
           setIsAnalyzing(false);
         }
       }
@@ -180,10 +182,16 @@ export function useChessAnalysis() {
     if (!autoAnalyze || isAnalyzingGame) {
       return;
     }
-    void runAnalysis(currentFen, depth, multipv);
+    // Wait briefly so stepping quickly through moves only analyzes the final position.
+    setIsAnalyzing(true);
+    const timer = window.setTimeout(() => {
+      void runAnalysis(currentFen, depth, multipv);
+    }, AUTO_ANALYZE_DELAY_MS);
 
     return () => {
+      window.clearTimeout(timer);
       abortControllerRef.current?.abort();
+      setIsAnalyzing(false);
     };
   }, [autoAnalyze, isAnalyzingGame, currentFen, depth, multipv, runAnalysis]);
 
@@ -314,6 +322,7 @@ export function useChessAnalysis() {
       }
 
       abortControllerRef.current?.abort();
+      setIsAnalyzing(false);
       gameAbortRef.current?.abort();
       const controller = new AbortController();
       gameAbortRef.current = controller;
