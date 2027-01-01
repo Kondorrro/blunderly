@@ -175,6 +175,15 @@ def test_analyze_game_rejects_illegal_pgn_move() -> None:
     assert "Invalid PGN" in response.json()["detail"]
 
 
+def test_engine_best_move_is_not_penalized_for_evaluation_noise() -> None:
+    engine = _SequenceEngine([(40, None, "e2e4", "e4"), (10, None, "e7e5", "e5")])
+
+    move = analyze_pgn_game(engine, "1. e4 *", depth=8).moves[0]
+
+    assert (move.classification, move.accuracy) == ("best", 100.0)
+    assert (move.cp_loss, move.win_loss) == (0, 0.0)
+
+
 @pytest.mark.parametrize("variant", ["Atomic", "Crazyhouse", "Three-check"])
 def test_analyze_game_rejects_unsupported_variant(variant: str) -> None:
     engine = _SequenceEngine([])

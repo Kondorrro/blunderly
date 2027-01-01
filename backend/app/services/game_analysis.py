@@ -248,6 +248,10 @@ def analyze_pgn_game(
         best_move_uci = line_before.best_move
         best_move_san = line_before.pv_san[0] if line_before.pv_san else None
         is_best = best_move_uci is not None and uci == best_move_uci
+        if is_best:
+            # Any drop comes from the two searches disagreeing, not from the move.
+            cp_loss = 0
+            win_loss = 0.0
         win_after_mover = win_after_w if color == "white" else 100.0 - win_after_w
         is_brilliant = _is_brilliant_sacrifice(
             board_before,
