@@ -1,25 +1,54 @@
+from threading import Event, Thread
+
 import chess
 import chess.engine
 import pytest
 
-from app.engine.stockfish import EngineUnavailableError, StockfishEngine
+from app.engine.stockfish import AnalysisCancelledError, EngineUnavailableError, StockfishEngine
+
+
+class _FakeAnalysis:
+    """Search that finishes at once, or runs until stopped when ``endless``."""
+
+    def __init__(self, multipv: list[chess.engine.InfoDict], endless: bool) -> None:
+        self.multipv = multipv
+        self.stopped = Event()
+        self._endless = endless
+
+    def wait(self) -> None:
+        if self._endless:
+            assert self.stopped.wait(timeout=5), "search was never stopped"
+
+    def stop(self) -> None:
+        self.stopped.set()
 
 
 class _FakeProcess:
-    def __init__(self, crashes: bool) -> None:
+    def __init__(self, crashes: bool, endless_searches: int = 0) -> None:
         self.crashes = crashes
+        self.endless_searches = endless_searches
+        self.searches: list[_FakeAnalysis] = []
+        self.search_started = Event()
         self.closed = False
 
     def configure(self, options: dict[str, int]) -> None:
         pass
 
-    def analyse(
+    def analysis(
         self, board: chess.Board, limit: chess.engine.Limit, multipv: int
-    ) -> list[chess.engine.InfoDict]:
+    ) -> _FakeAnalysis:
         if self.crashes:
             raise chess.engine.EngineTerminatedError("engine process died")
         score = chess.engine.PovScore(chess.engine.Cp(20), chess.WHITE)
-        return [{"score": score, "pv": [chess.Move.from_uci("e2e4")], "depth": limit.depth or 0}]
+        info: chess.engine.InfoDict = {
+            "score": score,
+            "pv": [chess.Move.from_uci("e2e4")],
+            "depth": limit.depth or 0,
+        }
+        search = _FakeAnalysis([info], endless=len(self.searches) < self.endless_searches)
+        self.searches.append(search)
+        self.search_started.set()
+        return search
 
     def quit(self) -> None:
         self.closed = True
@@ -81,3 +110,39 @@ def test_analyze_does_not_restart_closed_engine(monkeypatch: pytest.MonkeyPatch)
     with pytest.raises(EngineUnavailableError):
         engine.analyze(chess.Board(), depth=5)
     assert len(launched) == 1
+
+
+def test_cancelling_stops_running_search_and_keeps_engine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    process = _FakeProcess(crashes=False, endless_searches=1)
+    launched = _patch_processes(monkeypatch, [process])
+    engine = StockfishEngine(path="unused")
+    cancel_event = Event()
+
+    def cancel_once_started() -> None:
+        process.search_started.wait(timeout=5)
+        cancel_event.set()
+
+    canceller = Thread(target=cancel_once_started)
+    canceller.start()
+    with pytest.raises(AnalysisCancelledError):
+        engine.analyze(chess.Board(), depth=30, cancel_event=cancel_event)
+    canceller.join()
+
+    assert process.searches[0].stopped.is_set()
+    assert engine.analyze(chess.Board(), depth=5)[0].score_cp == 20
+    assert launched == [process]
+
+
+def test_cancelled_analysis_never_starts_a_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    process = _FakeProcess(crashes=False)
+    _patch_processes(monkeypatch, [process])
+    engine = StockfishEngine(path="unused")
+    cancel_event = Event()
+    cancel_event.set()
+
+    with pytest.raises(AnalysisCancelledError):
+        engine.analyze(chess.Board(), depth=30, cancel_event=cancel_event)
+
+    assert process.searches == []

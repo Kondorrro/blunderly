@@ -1,11 +1,13 @@
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from threading import Event
 
 import chess
 from fastapi import APIRouter, HTTPException, Request, status
 
 from app.core.config import get_settings
-from app.engine.stockfish import EngineUnavailableError, StockfishEngine
+from app.engine.stockfish import AnalysisCancelledError, EngineUnavailableError, StockfishEngine
 from app.schemas.analysis import (
     AnalysisLine,
     AnalyzeRequest,
@@ -13,11 +15,7 @@ from app.schemas.analysis import (
     GameAnalyzeRequest,
     GameAnalyzeResponse,
 )
-from app.services.game_analysis import (
-    AnalysisCancelledError,
-    InvalidPgnError,
-    analyze_pgn_game,
-)
+from app.services.game_analysis import InvalidPgnError, analyze_pgn_game
 
 router = APIRouter(tags=["analysis"])
 
@@ -30,6 +28,19 @@ async def _cancel_on_disconnect(request: Request, cancel_event: Event) -> None:
     while not await request.is_disconnected():
         await asyncio.sleep(_DISCONNECT_POLL_SECONDS)
     cancel_event.set()
+
+
+@asynccontextmanager
+async def _cancel_event_for(request: Request) -> AsyncIterator[Event]:
+    """Provide an event that is set when the client disconnects or the handler exits."""
+    cancel_event = Event()
+    watcher = asyncio.create_task(_cancel_on_disconnect(request, cancel_event))
+    try:
+        yield cancel_event
+    finally:
+        # Also stops the worker thread if the handler itself was cancelled.
+        cancel_event.set()
+        watcher.cancel()
 
 
 @router.post("/analyze", response_model=AnalyzeResponse)
@@ -54,7 +65,13 @@ async def analyze_position(payload: AnalyzeRequest, request: Request) -> Analyze
     engine: StockfishEngine = request.app.state.engine
 
     try:
-        engine_lines = await asyncio.to_thread(engine.analyze, board, depth, payload.multipv)
+        async with _cancel_event_for(request) as cancel_event:
+            engine_lines = await asyncio.to_thread(
+                engine.analyze, board, depth, payload.multipv, cancel_event
+            )
+    except AnalysisCancelledError as exc:
+        # The client is gone, so this status only shows up in server logs.
+        raise HTTPException(status_code=_CLIENT_CLOSED_REQUEST, detail=str(exc)) from exc
     except EngineUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -84,13 +101,12 @@ async def analyze_position(payload: AnalyzeRequest, request: Request) -> Analyze
 async def analyze_game(payload: GameAnalyzeRequest, request: Request) -> GameAnalyzeResponse:
     """Analyze a full chess game provided in PGN notation."""
     engine: StockfishEngine = request.app.state.engine
-    cancel_event = Event()
-    watcher = asyncio.create_task(_cancel_on_disconnect(request, cancel_event))
 
     try:
-        return await asyncio.to_thread(
-            analyze_pgn_game, engine, payload.pgn, payload.depth, cancel_event
-        )
+        async with _cancel_event_for(request) as cancel_event:
+            return await asyncio.to_thread(
+                analyze_pgn_game, engine, payload.pgn, payload.depth, cancel_event
+            )
     except AnalysisCancelledError as exc:
         # The client is gone, so this status only shows up in server logs.
         raise HTTPException(status_code=_CLIENT_CLOSED_REQUEST, detail=str(exc)) from exc
@@ -104,7 +120,3 @@ async def analyze_game(payload: GameAnalyzeRequest, request: Request) -> GameAna
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(exc),
         ) from exc
-    finally:
-        # Also stops the worker thread if this handler itself was cancelled.
-        cancel_event.set()
-        watcher.cancel()

@@ -1,4 +1,5 @@
 from pathlib import Path
+from threading import Event
 
 import chess
 import pytest
@@ -13,7 +14,13 @@ class _UnavailableEngine(StockfishEngine):
     def __init__(self) -> None:
         super().__init__(path="missing-stockfish")
 
-    def analyze(self, board: chess.Board, depth: int, multipv: int = 1) -> list[EngineLine]:
+    def analyze(
+        self,
+        board: chess.Board,
+        depth: int,
+        multipv: int = 1,
+        cancel_event: Event | None = None,
+    ) -> list[EngineLine]:
         raise EngineUnavailableError("Stockfish engine is not running.")
 
 
@@ -21,7 +28,13 @@ class _FakeEngine(StockfishEngine):
     def __init__(self) -> None:
         super().__init__(path="unused")
 
-    def analyze(self, board: chess.Board, depth: int, multipv: int = 1) -> list[EngineLine]:
+    def analyze(
+        self,
+        board: chess.Board,
+        depth: int,
+        multipv: int = 1,
+        cancel_event: Event | None = None,
+    ) -> list[EngineLine]:
         return [
             EngineLine(
                 multipv=1,

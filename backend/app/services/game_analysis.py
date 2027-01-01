@@ -7,7 +7,7 @@ from threading import Event
 import chess
 import chess.pgn
 
-from app.engine.stockfish import EngineLine, StockfishEngine
+from app.engine.stockfish import AnalysisCancelledError, EngineLine, StockfishEngine
 from app.schemas.analysis import (
     AnalyzedMove,
     GameAnalyzeResponse,
@@ -29,10 +29,6 @@ _PIECE_VALUES: dict[chess.PieceType, int] = {
 
 class InvalidPgnError(ValueError):
     """Raised when a PGN string cannot be parsed into a valid playable game."""
-
-
-class AnalysisCancelledError(Exception):
-    """Raised when a game analysis is cancelled before it completes."""
 
 
 def score_to_white_cp(
@@ -186,13 +182,13 @@ def analyze_pgn_game(
 ) -> GameAnalyzeResponse:
     """Parse a PGN game, evaluate every position once, and classify all mainline moves.
 
-    Setting ``cancel_event`` stops the analysis before the next position is evaluated.
+    Setting ``cancel_event`` stops the analysis, including the search in progress.
     """
 
     def evaluate(position: chess.Board) -> EngineLine:
         if cancel_event is not None and cancel_event.is_set():
             raise AnalysisCancelledError("Game analysis was cancelled.")
-        return _top_line(engine.analyze(position, depth, multipv=1))
+        return _top_line(engine.analyze(position, depth, multipv=1, cancel_event=cancel_event))
 
     game = _parse_pgn(pgn_text)
     board = game.board()

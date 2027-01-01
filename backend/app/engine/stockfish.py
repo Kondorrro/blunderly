@@ -2,16 +2,22 @@
 
 import logging
 from dataclasses import dataclass
-from threading import Lock
+from threading import Event, Lock, Thread
 
 import chess
 import chess.engine
 
 logger = logging.getLogger(__name__)
 
+_CANCEL_POLL_SECONDS = 0.05
+
 
 class EngineUnavailableError(RuntimeError):
     """Raised when the Stockfish engine process is not available."""
+
+
+class AnalysisCancelledError(Exception):
+    """Raised when an analysis is cancelled before it completes."""
 
 
 @dataclass(frozen=True)
@@ -82,7 +88,13 @@ class StockfishEngine:
             finally:
                 self._engine = None
 
-    def analyze(self, board: chess.Board, depth: int, multipv: int = 1) -> list[EngineLine]:
+    def analyze(
+        self,
+        board: chess.Board,
+        depth: int,
+        multipv: int = 1,
+        cancel_event: Event | None = None,
+    ) -> list[EngineLine]:
         """Analyze a chess position and return principal variation lines.
 
         Scores are normalized from White's perspective. When the board is already
@@ -91,6 +103,9 @@ class StockfishEngine:
 
         If the process is down it is launched on demand, and a crash during the
         search is retried once on a fresh process.
+
+        Setting ``cancel_event`` stops a running search, or skips one still waiting
+        for the engine, and raises ``AnalysisCancelledError``.
         """
         if board.is_game_over():
             if board.is_checkmate():
@@ -113,11 +128,11 @@ class StockfishEngine:
 
         with self._lock:
             try:
-                infos = self._search(board, depth, multipv)
+                infos = self._search(board, depth, multipv, cancel_event)
             except chess.engine.EngineTerminatedError:
                 logger.warning("Stockfish terminated unexpectedly; restarting it.")
                 try:
-                    infos = self._search(board, depth, multipv)
+                    infos = self._search(board, depth, multipv, cancel_event)
                 except chess.engine.EngineTerminatedError as exc:
                     raise EngineUnavailableError(
                         "Stockfish process terminated unexpectedly."
@@ -144,16 +159,50 @@ class StockfishEngine:
         return lines
 
     def _search(
-        self, board: chess.Board, depth: int, multipv: int
+        self, board: chess.Board, depth: int, multipv: int, cancel_event: Event | None
     ) -> list[chess.engine.InfoDict]:
         """Run one search, discarding the process if it dies. The caller must hold the lock."""
+        _raise_if_cancelled(cancel_event)
         engine = self._ensure_running()
         try:
-            return engine.analyse(board, chess.engine.Limit(depth=depth), multipv=multipv)
+            analysis = engine.analysis(board, chess.engine.Limit(depth=depth), multipv=multipv)
+            _wait_for_analysis(analysis, cancel_event)
+            _raise_if_cancelled(cancel_event)
+            return analysis.multipv
         except chess.engine.EngineTerminatedError:
             self._engine = None
             engine.close()
             raise
+
+
+def _raise_if_cancelled(cancel_event: Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise AnalysisCancelledError("Analysis was cancelled.")
+
+
+def _wait_for_analysis(
+    analysis: chess.engine.SimpleAnalysisResult, cancel_event: Event | None
+) -> None:
+    """Block until the search ends, stopping it early once ``cancel_event`` is set."""
+    if cancel_event is None:
+        analysis.wait()
+        return
+
+    finished = Event()
+
+    def stop_when_cancelled() -> None:
+        while not finished.wait(_CANCEL_POLL_SECONDS):
+            if cancel_event.is_set():
+                analysis.stop()
+                return
+
+    watcher = Thread(target=stop_when_cancelled, daemon=True)
+    watcher.start()
+    try:
+        analysis.wait()
+    finally:
+        finished.set()
+        watcher.join()
 
 
 def _pv_to_san(board: chess.Board, pv: list[chess.Move]) -> list[str]:

@@ -35,7 +35,13 @@ class _UnavailableEngine(StockfishEngine):
     def __init__(self) -> None:
         super().__init__(path="missing-stockfish")
 
-    def analyze(self, board: chess.Board, depth: int, multipv: int = 1) -> list[EngineLine]:
+    def analyze(
+        self,
+        board: chess.Board,
+        depth: int,
+        multipv: int = 1,
+        cancel_event: Event | None = None,
+    ) -> list[EngineLine]:
         raise EngineUnavailableError("Stockfish engine is not running.")
 
 
@@ -46,7 +52,13 @@ class _SequenceEngine(StockfishEngine):
         self._index = 0
         self.calls: list[tuple[str, int, int]] = []
 
-    def analyze(self, board: chess.Board, depth: int, multipv: int = 1) -> list[EngineLine]:
+    def analyze(
+        self,
+        board: chess.Board,
+        depth: int,
+        multipv: int = 1,
+        cancel_event: Event | None = None,
+    ) -> list[EngineLine]:
         self.calls.append((board.fen(), depth, multipv))
         score_cp, score_mate, best_uci, best_san = self._evals[self._index]
         self._index += 1
@@ -285,7 +297,13 @@ class _BlockingEngine(_SequenceEngine):
         self.started = Event()
         self.release = Event()
 
-    def analyze(self, board: chess.Board, depth: int, multipv: int = 1) -> list[EngineLine]:
+    def analyze(
+        self,
+        board: chess.Board,
+        depth: int,
+        multipv: int = 1,
+        cancel_event: Event | None = None,
+    ) -> list[EngineLine]:
         self.started.set()
         self.release.wait(timeout=5)
         return super().analyze(board, depth, multipv)
