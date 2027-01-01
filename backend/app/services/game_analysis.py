@@ -192,6 +192,11 @@ def analyze_pgn_game(
 
     game = _parse_pgn(pgn_text)
     board = game.board()
+    if board.uci_variant != chess.Board.uci_variant:
+        variant = game.headers.get("Variant")
+        raise InvalidPgnError(
+            f"Chess variant '{variant}' is not supported. Only standard chess can be analyzed."
+        )
     if not board.is_valid():
         raise InvalidPgnError("PGN starting position is invalid.")
 

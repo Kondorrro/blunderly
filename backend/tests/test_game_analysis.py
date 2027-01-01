@@ -175,6 +175,29 @@ def test_analyze_game_rejects_illegal_pgn_move() -> None:
     assert "Invalid PGN" in response.json()["detail"]
 
 
+@pytest.mark.parametrize("variant", ["Atomic", "Crazyhouse", "Three-check"])
+def test_analyze_game_rejects_unsupported_variant(variant: str) -> None:
+    engine = _SequenceEngine([])
+    app = create_app(engine=engine)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/analyze/game",
+            json={"pgn": f'[Variant "{variant}"]\n\n1. e4 e5 *', "depth": 8},
+        )
+
+    assert response.status_code == 422
+    assert f"'{variant}' is not supported" in response.json()["detail"]
+    assert engine.calls == []
+
+
+@pytest.mark.parametrize("variant", ["Standard", "From Position", "Chess960"])
+def test_analyze_game_accepts_variants_stockfish_can_play(variant: str) -> None:
+    engine = _SequenceEngine([(20, None, "e2e4", "e4"), (20, None, "e7e5", "e5")])
+    pgn = f'[Variant "{variant}"]\n[SetUp "1"]\n[FEN "{chess.STARTING_FEN}"]\n\n1. e4 *'
+
+    assert len(analyze_pgn_game(engine, pgn, depth=8).moves) == 1
+
+
 def test_analyze_game_respects_ply_limit_before_calling_engine() -> None:
     engine = _SequenceEngine([])
     repeated_knight_moves = " ".join(

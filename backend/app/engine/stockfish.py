@@ -173,6 +173,10 @@ class StockfishEngine:
             self._engine = None
             engine.close()
             raise
+        except chess.engine.EngineError as exc:
+            raise EngineUnavailableError(
+                f"Stockfish failed to analyze the position: {exc}"
+            ) from exc
 
 
 def _raise_if_cancelled(cancel_event: Event | None) -> None:

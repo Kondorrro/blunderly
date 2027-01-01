@@ -146,3 +146,20 @@ def test_cancelled_analysis_never_starts_a_search(monkeypatch: pytest.MonkeyPatc
         engine.analyze(chess.Board(), depth=30, cancel_event=cancel_event)
 
     assert process.searches == []
+
+
+def test_engine_error_is_reported_without_restarting(monkeypatch: pytest.MonkeyPatch) -> None:
+    process = _FakeProcess(crashes=False)
+    launched = _patch_processes(monkeypatch, [process])
+    engine = StockfishEngine(path="unused")
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise chess.engine.EngineError("unexpected engine output")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(process, "analysis", fail)
+        with pytest.raises(EngineUnavailableError, match="unexpected engine output"):
+            engine.analyze(chess.Board(), depth=5)
+
+    assert engine.analyze(chess.Board(), depth=5)[0].score_cp == 20
+    assert launched == [process]
