@@ -138,6 +138,9 @@ Games are stored in `data/blunderly.db`, which Git ignores. To back them up, cop
 while the app is stopped. Loading the same game again does not create a copy; its analysis is
 replaced unless the saved one is deeper.
 
+The list is sorted by the date and time in the PGN. Games without a time come after the other
+games from the same day.
+
 ## API
 
 Interactive documentation is available at <http://localhost:8000/docs> while the backend is running.

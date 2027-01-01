@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -39,6 +40,9 @@ _PLAYER_FILTER = "instr(casefold(white), :player) > 0 OR instr(casefold(black), 
 # sorts games with an unknown date last.
 _PLAYED_ON = "replace(replace(date, '?', '0'), '-', '.')"
 
+_PGN_HEADER = re.compile(r'\[(\w+)\s+"([^"]*)"\]')
+_TIME = re.compile(r"(\d{1,2}):(\d{2}):(\d{2})(?:\s*([AP])M)?", re.IGNORECASE)
+
 
 class GameStoreError(RuntimeError):
     """Raised when the game database cannot be read or written."""
@@ -60,6 +64,7 @@ class GameStore:
             connection.row_factory = sqlite3.Row
             # SQLite's own case folding only covers ASCII, which misses names like "Łukasz".
             connection.create_function("casefold", 1, str.casefold, deterministic=True)
+            connection.create_function("played_at", 1, _played_at, deterministic=True)
             with connection:
                 connection.execute(_SCHEMA)
                 yield connection
@@ -118,7 +123,8 @@ class GameStore:
     def list(self, player: str = "", limit: int = 20, offset: int = 0) -> SavedGameList:
         """Return saved games, most recently played first, optionally filtered by player.
 
-        Games played on the same day are ordered by when they were added.
+        Games from the same day are ordered by time if their PGN has it, and then by
+        when they were added.
         """
         where = f"WHERE {_PLAYER_FILTER}" if player else ""
         params = {"player": player.casefold(), "limit": limit, "offset": offset}
@@ -126,7 +132,7 @@ class GameStore:
             total = connection.execute(f"SELECT COUNT(*) FROM games {where}", params).fetchone()[0]
             rows = connection.execute(
                 f"SELECT {_SUMMARY_COLUMNS} FROM games {where} "
-                f"ORDER BY {_PLAYED_ON} DESC, id DESC LIMIT :limit OFFSET :offset",
+                f"ORDER BY {_PLAYED_ON} DESC, played_at(pgn) DESC, id DESC LIMIT :limit OFFSET :offset",
                 params,
             ).fetchall()
         return SavedGameList(games=[SavedGameSummary(**row) for row in rows], total=total)
@@ -147,6 +153,35 @@ class GameStore:
         """Delete a game and return whether it existed."""
         with self._connect() as connection:
             return connection.execute("DELETE FROM games WHERE id = ?", (game_id,)).rowcount > 0
+
+
+def _played_at(pgn: str) -> str:
+    """Return a sortable date and time from the PGN headers, or "" if there is no time.
+
+    Lichess and the Chess.com API give the start in ``UTCDate`` and ``UTCTime``, while PGN
+    copied from Chess.com only has ``EndTime``, such as "16:12:52 GMT+0000".
+    """
+    headers: dict[str, str] = {}
+    for line in pgn.splitlines():
+        match = _PGN_HEADER.match(line.strip())
+        if match:
+            headers.setdefault(match[1], match[2])
+        elif line.strip():
+            break  # The moves start here.
+
+    for name in ("UTCTime", "StartTime", "Time", "EndTime"):
+        time = _TIME.match(headers.get(name, ""))
+        if time is None:
+            continue
+        hour = int(time[1])
+        if time[4]:
+            hour = hour % 12 + (12 if time[4].upper() == "P" else 0)
+        date = headers.get("Date", "")
+        if name == "UTCTime":
+            # A local day can span two UTC dates.
+            date = headers.get("UTCDate", date)
+        return f"{date.replace('-', '.')} {hour:02}:{time[2]}:{time[3]}"
+    return ""
 
 
 def _fingerprint(analysis: GameAnalyzeResponse) -> str:

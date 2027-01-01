@@ -66,6 +66,32 @@ def test_games_survive_a_restart(client: TestClient) -> None:
         assert restarted.get("/api/games").json()["total"] == 1
 
 
+def test_same_day_games_are_sorted_by_time(client: TestClient) -> None:
+    headers = {
+        "chess.com 13:07": '[EndTime "13:07:49 GMT+0000"]',
+        "no time": "",
+        "lichess 9:05": '[UTCDate "2026.12.31"]\n[UTCTime "09:05:00"]',
+        "after UTC midnight": '[UTCDate "2027.01.01"]\n[UTCTime "00:30:00"]',
+        "chess.com 16:12": '[EndTime "16:12:52 GMT+0000"]',
+        "4 PM": '[EndTime "4:00:00 PM PST"]',
+        "unknown time": '[UTCTime "??:??:??"]',
+    }
+    for white, extra in headers.items():
+        _analyze(client, f"{extra}\n{_pgn(white=white)}")
+
+    games = client.get("/api/games").json()["games"]
+
+    assert [game["white"] for game in games] == [
+        "after UTC midnight",
+        "chess.com 16:12",
+        "4 PM",
+        "chess.com 13:07",
+        "lichess 9:05",
+        "unknown time",
+        "no time",
+    ]
+
+
 def test_same_day_games_are_last_added_first_and_paginated(client: TestClient) -> None:
     for white in ("First", "Second", "Third"):
         _analyze(client, _pgn(white=white))
