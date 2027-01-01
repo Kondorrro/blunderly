@@ -11,10 +11,11 @@ Blunderly is a chess game and position analysis web application powered by a loc
 
 ## Common Commands
 
-Run both services together from the repository root:
+Run from the repository root:
 
 ```bash
-./dev.sh
+./dev.sh                    # Backend and frontend with live reload
+./start.sh                  # Built frontend served by the backend, for everyday use
 ```
 
 ### Backend (`backend/`)

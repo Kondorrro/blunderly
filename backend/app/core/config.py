@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import DirectoryPath
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,9 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     app_port: int = 8000
     cors_origins: str = "http://localhost:5180"
+
+    # Directory with the built frontend to serve at "/"; unset in development.
+    frontend_dist: DirectoryPath | None = None
 
     stockfish_path: str = "stockfish"
     stockfish_threads: int = 2

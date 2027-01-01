@@ -26,6 +26,7 @@ Blunderly/
 ├── AGENTS.md                # Guidelines for AI coding agents
 ├── README.md
 ├── dev.sh                   # Starts backend and frontend together
+├── start.sh                 # Builds the frontend and serves the whole app
 ├── image.png                # Screenshot used in this README
 ├── backend/
 │   ├── pyproject.toml
@@ -94,7 +95,17 @@ The backend reads these settings from `.env` or from environment variables:
 
 ## Running Locally
 
-Start the backend and frontend together from the project root:
+To use the app, build it and serve everything from a single process:
+```bash
+./start.sh
+```
+
+Then open <http://localhost:8000>. Set `PORT` to use another port, for example
+`PORT=8080 ./start.sh`. Run the script again after updating the code.
+
+### Development
+
+Start the backend and frontend with live reload from the project root:
 ```bash
 ./dev.sh
 ```

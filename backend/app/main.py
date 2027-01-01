@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import analyze, health
 from app.core.config import get_settings
@@ -45,6 +46,9 @@ def create_app(engine: StockfishEngine | None = None) -> FastAPI:
 
     application.include_router(health.router, prefix="/api")
     application.include_router(analyze.router, prefix="/api")
+    if settings.frontend_dist is not None:
+        # Mounted last so it does not shadow the API routes.
+        application.mount("/", StaticFiles(directory=settings.frontend_dist, html=True))
     return application
 
 
