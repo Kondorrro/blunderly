@@ -5,7 +5,6 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import type { SavedGame, SavedGameList, SavedGameSummary } from "../types/games";
 
 const PAGE_SIZE = 10;
-const SEARCH_DELAY_MS = 200;
 
 interface SavedGamesProps {
   /** Id of the game on the board, highlighted in the list. */
@@ -26,7 +25,6 @@ function formatDate(date: string): string | null {
 }
 
 export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGamesProps) {
-  const [player, setPlayer] = useState("");
   const [offset, setOffset] = useState(0);
   const [reloadCount, setReloadCount] = useState(0);
   const [list, setList] = useState<SavedGameList | null>(null);
@@ -36,37 +34,29 @@ export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGa
 
   useEffect(() => {
     const controller = new AbortController();
-    const timer = window.setTimeout(
-      async () => {
-        try {
-          const result = await listGames(
-            { player: player.trim(), limit: PAGE_SIZE, offset },
-            controller.signal
-          );
-          if (controller.signal.aborted) {
-            return;
-          }
-          if (result.games.length === 0 && offset > 0) {
-            // The last game on this page was deleted.
-            setOffset(Math.max(0, offset - PAGE_SIZE));
-            return;
-          }
-          setList(result);
-          setError(null);
-        } catch (err) {
-          if (!controller.signal.aborted) {
-            setError(errorMessage(err));
-          }
+    const load = async () => {
+      try {
+        const result = await listGames({ limit: PAGE_SIZE, offset }, controller.signal);
+        if (controller.signal.aborted) {
+          return;
         }
-      },
-      player ? SEARCH_DELAY_MS : 0
-    );
-
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
+        if (result.games.length === 0 && offset > 0) {
+          // The last game on this page was deleted.
+          setOffset(Math.max(0, offset - PAGE_SIZE));
+          return;
+        }
+        setList(result);
+        setError(null);
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          setError(errorMessage(err));
+        }
+      }
     };
-  }, [player, offset, refreshKey, reloadCount]);
+    void load();
+
+    return () => controller.abort();
+  }, [offset, refreshKey, reloadCount]);
 
   const run = async (action: () => Promise<void>) => {
     setIsBusy(true);
@@ -95,25 +85,8 @@ export function SavedGames({ openGameId, refreshKey, disabled, onOpen }: SavedGa
   return (
     <section className="card">
       <h2>My games</h2>
-      <input
-        type="search"
-        className="saved-games__search"
-        value={player}
-        onChange={(event) => {
-          setPlayer(event.target.value);
-          setOffset(0);
-        }}
-        placeholder="Search by player"
-        aria-label="Search saved games by player"
-      />
       {error && <p className="field-error">{error}</p>}
-      {list && total === 0 && (
-        <p className="muted">
-          {player.trim()
-            ? "No saved games match this player."
-            : "Games you load from PGN are saved here."}
-        </p>
-      )}
+      {list && total === 0 && <p className="muted">Games you load from PGN are saved here.</p>}
       {list && total > 0 && (
         <ul className="saved-games">
           {list.games.map((game) => (

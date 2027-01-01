@@ -39,17 +39,6 @@ describe("SavedGames", () => {
     expect(await screen.findByText("Games you load from PGN are saved here.")).toBeTruthy();
   });
 
-  it("searches once after typing stops", async () => {
-    setup();
-    await screen.findByText("Alice vs Bob");
-    const input = screen.getByLabelText("Search saved games by player");
-    fireEvent.change(input, { target: { value: "A" } });
-    fireEvent.change(input, { target: { value: "Al" } });
-
-    await waitFor(() => expect(listGamesMock).toHaveBeenCalledTimes(2));
-    expect(listGamesMock.mock.calls[1][0]).toMatchObject({ player: "Al", offset: 0 });
-  });
-
   it("moves between pages", async () => {
     listGamesMock.mockResolvedValue({ games: [makeSummary()], total: 11 });
     const user = userEvent.setup();

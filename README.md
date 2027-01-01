@@ -10,7 +10,7 @@ Web application for analyzing chess games using the **Stockfish** engine (UCI pr
 - **Full Game Analysis**: Stockfish evaluates every move, calculates per-side accuracy, and marks each move with classification badges (`brilliant`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`).
 - **Interactive Engine Lines**: Explore multiple engine variations (`MultiPV`), hover over lines to preview candidate moves on the board, and click a line to play it.
 - **Variations**: Play your own moves from any point in a loaded game, then return to the original game with its analysis intact.
-- **Saved Games**: Every game loaded from PGN is saved with its analysis, so you can find it by player and reopen it without analyzing it again.
+- **Saved Games**: Every game loaded from PGN is saved with its analysis, so you can reopen it without analyzing it again.
 - **Board Options**: Flip the board and switch between piece sets.
 
 ## Architecture
