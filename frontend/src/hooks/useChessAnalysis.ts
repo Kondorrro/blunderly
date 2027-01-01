@@ -318,7 +318,7 @@ export function useChessAnalysis() {
       const controller = new AbortController();
       gameAbortRef.current = controller;
 
-      setGameAnalysis(null);
+      // Keep the current review until the new one succeeds, so a failure does not lose it.
       setIsAnalyzingGame(true);
       setGameError(null);
 
