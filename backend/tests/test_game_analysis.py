@@ -31,6 +31,11 @@ FOOLS_MATE_PGN = """
 """.strip()
 
 
+def _shuffling_pgn(plies: int) -> str:
+    """Build a game of the given length by moving knights back and forth."""
+    return " ".join(["Nf3", "Nf6", "Ng1", "Ng8"][ply % 4] for ply in range(plies))
+
+
 class _UnavailableEngine(StockfishEngine):
     def __init__(self) -> None:
         super().__init__(path="missing-stockfish")
@@ -209,15 +214,16 @@ def test_analyze_game_accepts_variants_stockfish_can_play(variant: str) -> None:
 
 def test_analyze_game_respects_ply_limit_before_calling_engine() -> None:
     engine = _SequenceEngine([])
-    repeated_knight_moves = " ".join(
-        f"{move_number}. Nf3 Nf6 Ng1 Ng8" for move_number in range(1, 51)
-    )
-    too_long_pgn = f'{repeated_knight_moves} 51. Nf3'
 
     with pytest.raises(InvalidPgnError, match=str(MAX_PLIES)):
-        analyze_pgn_game(engine, too_long_pgn, depth=8)
+        analyze_pgn_game(engine, _shuffling_pgn(MAX_PLIES + 1), depth=8)
 
     assert engine.calls == []
+
+
+def test_analyze_game_accepts_longest_known_tournament_game_length() -> None:
+    engine = _SequenceEngine([(0, None, None, None)] * 539)
+    assert len(analyze_pgn_game(engine, _shuffling_pgn(538), depth=8).moves) == 538
 
 
 def test_analyze_game_preserves_nonstandard_initial_position_and_move_numbers() -> None:
@@ -244,15 +250,12 @@ def test_analyze_game_preserves_nonstandard_initial_position_and_move_numbers() 
     assert all(call_depth == 9 and multipv == 1 for _, call_depth, multipv in engine.calls)
 
 
-def test_analyze_game_rejects_more_than_200_plies_via_api() -> None:
-    repeated_knight_moves = " ".join(
-        f"{move_number}. Nf3 Nf6 Ng1 Ng8" for move_number in range(1, 51)
-    )
+def test_analyze_game_rejects_too_long_game_via_api() -> None:
     app = create_app(engine=_SequenceEngine([]))
     with TestClient(app) as client:
         response = client.post(
             "/api/analyze/game",
-            json={"pgn": f"{repeated_knight_moves} 51. Nf3"},
+            json={"pgn": _shuffling_pgn(MAX_PLIES + 1)},
         )
 
     assert response.status_code == 422

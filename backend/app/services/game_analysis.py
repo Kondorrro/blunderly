@@ -16,7 +16,8 @@ from app.schemas.analysis import (
     SideSummary,
 )
 
-MAX_PLIES = 200
+# The longest known tournament game has 538 half-moves.
+MAX_PLIES = 600
 _MATE_SCORE_CP = 1000.0
 _PIECE_VALUES: dict[chess.PieceType, int] = {
     chess.PAWN: 1,
