@@ -9,6 +9,8 @@ Web application for analyzing chess games using the **Stockfish** engine (UCI pr
 - **Import Games & Positions (PGN / FEN)**: Paste a game or upload a `.pgn` file exported from popular chess platforms (such as Chess.com or Lichess), or load any custom position using **FEN**.
 - **Full Game Analysis**: Stockfish evaluates every move, calculates per-side accuracy, and marks each move with classification badges (`brilliant`, `best`, `excellent`, `good`, `inaccuracy`, `mistake`, `blunder`).
 - **Interactive Engine Lines**: Explore multiple engine variations (`MultiPV`), hover over lines to preview candidate moves on the board, and click a line to play it.
+- **Variations**: Play your own moves from any point in a loaded game, then return to the original game with its analysis intact.
+- **Board Options**: Flip the board and switch between piece sets.
 
 ## Architecture
 
@@ -21,7 +23,10 @@ Web application for analyzing chess games using the **Stockfish** engine (UCI pr
 Blunderly/
 ├── .env.example
 ├── .gitignore
+├── AGENTS.md                # Guidelines for AI coding agents
 ├── README.md
+├── dev.sh                   # Starts backend and frontend together
+├── image.png                # Screenshot used in this README
 ├── backend/
 │   ├── pyproject.toml
 │   ├── app/
@@ -38,7 +43,7 @@ Blunderly/
     ├── package.json
     ├── tsconfig*.json
     ├── vite.config.ts
-    ├── public/
+    ├── public/              # Static assets (piece sets)
     └── src/
         ├── main.tsx
         ├── App.tsx
@@ -52,13 +57,18 @@ Blunderly/
 
 ## Requirements
 
-- Python 3.11+ and [uv](https://docs.astral.sh/uv/) (locally installed: Python 3.12)
+- Python 3.11+ and [uv](https://docs.astral.sh/uv/) (`backend/.python-version` selects 3.12)
 - Node.js 18+ and npm
 - **Stockfish** engine binary (available in `PATH` or configured via `STOCKFISH_PATH`)
 
 ## Setup
 
-1. Copy `.env.example` to `.env` and adjust the settings (especially `STOCKFISH_PATH`).
+Run each step from the project root.
+
+1. Create `.env` and set `STOCKFISH_PATH` to your Stockfish binary:
+   ```bash
+   cp .env.example .env
+   ```
 2. Install backend dependencies with `uv`:
    ```bash
    cd backend
@@ -70,6 +80,18 @@ Blunderly/
    npm install
    ```
 
+### Configuration
+
+The backend reads these settings from `.env` or from environment variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `STOCKFISH_PATH` | `stockfish` | Path to the engine binary, or its name if it is in `PATH` |
+| `STOCKFISH_THREADS` | `2` | Number of engine threads |
+| `STOCKFISH_HASH_MB` | `128` | Engine hash table size in MB |
+| `STOCKFISH_DEPTH` | `18` | Search depth for `/api/analyze` requests that do not set one |
+| `CORS_ORIGINS` | `http://localhost:5180` | Comma-separated origins allowed to call the API directly |
+
 ## Running Locally
 
 Start the backend and frontend together from the project root:
@@ -77,10 +99,10 @@ Start the backend and frontend together from the project root:
 ./dev.sh
 ```
 
-Press `Ctrl+C` to stop both servers. This uses the existing `uv` environment in
-`backend/` and installed npm dependencies in `frontend/`.
+Then open <http://localhost:5180>. The Vite dev server forwards `/api` requests to the
+backend at <http://localhost:8000>. Press `Ctrl+C` to stop both servers.
 
-To start either service separately:
+To start either service separately, run from the project root:
 
 Backend:
 ```bash
@@ -88,15 +110,42 @@ cd backend
 uv run uvicorn app.main:app --reload
 ```
 
-Backend checks:
+Frontend:
+```bash
+cd frontend
+npm run dev
+```
+
+If Stockfish crashes, the backend restarts it automatically.
+
+## API
+
+Interactive documentation is available at <http://localhost:8000/docs> while the backend is running.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/health` | Liveness check |
+| `POST /api/analyze` | Analyze a FEN position (`fen`, optional `depth` 1–30 and `multipv` 1–5) |
+| `POST /api/analyze/game` | Analyze a PGN game of up to 200 half-moves (`pgn`, optional `depth` 1–22, default 12) |
+
+Example:
+```bash
+curl http://localhost:8000/api/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "depth": 12}'
+```
+
+## Checks
+
+Backend:
 ```bash
 cd backend
 uv run pytest -v
 uv run ruff check .
 ```
 
-Frontend:
+Frontend (type check and production build):
 ```bash
 cd frontend
-npm run dev
+npm run build
 ```
