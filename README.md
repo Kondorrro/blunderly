@@ -144,8 +144,9 @@ uv run pytest -v
 uv run ruff check .
 ```
 
-Frontend (type check and production build):
+Frontend (tests, type check and production build):
 ```bash
 cd frontend
+npm test
 npm run build
 ```

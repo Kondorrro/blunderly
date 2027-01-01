@@ -31,6 +31,7 @@ uv run ruff check .         # Lint Python code
 ```bash
 npm install                 # Install dependencies
 npm run dev                 # Start Vite dev server
+npm test                    # Run test suite (Vitest)
 npm run build               # Type-check (tsc -b) and build production bundle
 ```
 
@@ -44,5 +45,5 @@ npm run build               # Type-check (tsc -b) and build production bundle
 - **UI Components**:
   - Keep board rendering in `frontend/src/components/ChessBoardView.tsx` and move classification badges/legend in `frontend/src/components/MoveClassificationBadge.tsx`.
   - Styles are centralized in `frontend/src/index.css`.
-- **Verification**: After backend changes, run `pytest` (and `ruff check .` if modified Python files). After frontend changes, run `npm run build` to verify TypeScript and Vite bundling.
+- **Verification**: After backend changes, run `pytest` (and `ruff check .` if modified Python files). After frontend changes, run `npm test` and `npm run build` to verify TypeScript and Vite bundling.
 - **Commits**: Use Conventional Commits (`type(scope): imperative summary`). Do not commit `.env`, secrets, or build artifacts.
