@@ -1,9 +1,16 @@
-from threading import Event, Thread
+import os
+import signal
+import time
+from collections.abc import Iterator
+from pathlib import Path
+from threading import Event, Thread, Timer
 
 import chess
 import chess.engine
 import pytest
 
+from app.core.config import get_settings
+from app.engine import stockfish
 from app.engine.stockfish import AnalysisCancelledError, EngineUnavailableError, StockfishEngine
 
 
@@ -163,3 +170,90 @@ def test_engine_error_is_reported_without_restarting(monkeypatch: pytest.MonkeyP
 
     assert engine.analyze(chess.Board(), depth=5)[0].score_cp == 20
     assert launched == [process]
+
+
+@pytest.fixture
+def real_engine(monkeypatch: pytest.MonkeyPatch) -> Iterator[StockfishEngine]:
+    path = get_settings().stockfish_path
+    if not Path(path).is_file():
+        pytest.skip(f"Stockfish binary not found at {path}")
+    monkeypatch.setattr(stockfish, "_STOP_GRACE_SECONDS", 0.5)
+    engine = StockfishEngine(path, threads=1, hash_mb=16, timeout=1.0)
+    engine.start()
+    yield engine
+    engine.close()
+
+
+def _freeze(engine: StockfishEngine) -> int:
+    """Suspend the Stockfish process, so it stays alive but stops responding."""
+    assert engine._engine is not None
+    pid = engine._engine.transport.get_pid()
+    os.kill(pid, signal.SIGSTOP)
+    return pid
+
+
+def _is_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_slow_search_returns_the_depth_it_reached(real_engine: StockfishEngine) -> None:
+    line = real_engine.analyze(chess.Board(), depth=60)[0]
+
+    assert 0 < line.depth < 60
+    assert line.best_move is not None
+
+
+def test_engine_frozen_during_search_is_replaced(real_engine: StockfishEngine) -> None:
+    pids: list[int] = []
+    timer = Timer(0.3, lambda: pids.append(_freeze(real_engine)))
+    timer.start()
+
+    lines = real_engine.analyze(chess.Board(), depth=60)
+    timer.join()
+
+    assert lines[0].best_move is not None
+    assert not _is_alive(pids[0])
+
+
+def test_engine_frozen_while_idle_is_replaced(real_engine: StockfishEngine) -> None:
+    assert real_engine._engine is not None
+    real_engine._engine.timeout = 0.5
+    pid = _freeze(real_engine)
+
+    assert real_engine.analyze(chess.Board(), depth=5)[0].best_move is not None
+    assert not _is_alive(pid)
+
+
+def test_cancelling_a_frozen_search_releases_the_engine(real_engine: StockfishEngine) -> None:
+    real_engine._timeout = 60.0
+    cancel_event = Event()
+
+    def freeze_and_cancel() -> None:
+        _freeze(real_engine)
+        cancel_event.set()
+
+    timer = Timer(0.3, freeze_and_cancel)
+    timer.start()
+    started = time.monotonic()
+    with pytest.raises(AnalysisCancelledError):
+        real_engine.analyze(chess.Board(), depth=60, cancel_event=cancel_event)
+
+    assert time.monotonic() - started < 5
+    assert real_engine.analyze(chess.Board(), depth=5)[0].best_move is not None
+
+
+def test_closing_a_frozen_engine_kills_it(real_engine: StockfishEngine) -> None:
+    assert real_engine._engine is not None
+    real_engine._engine.timeout = 0.5
+    pid = _freeze(real_engine)
+
+    real_engine.close()
+
+    deadline = time.monotonic() + 5
+    while _is_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _is_alive(pid)

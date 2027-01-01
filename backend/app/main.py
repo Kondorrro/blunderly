@@ -22,6 +22,7 @@ def create_app(engine: StockfishEngine | None = None) -> FastAPI:
         path=settings.stockfish_path,
         threads=settings.stockfish_threads,
         hash_mb=settings.stockfish_hash_mb,
+        timeout=settings.stockfish_timeout_seconds,
     )
 
     @asynccontextmanager

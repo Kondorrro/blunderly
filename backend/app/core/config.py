@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import DirectoryPath
+from pydantic import DirectoryPath, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     stockfish_threads: int = 2
     stockfish_hash_mb: int = 128
     stockfish_depth: int = 18
+    stockfish_timeout_seconds: float = Field(default=60.0, gt=0)
 
     @property
     def cors_origin_list(self) -> list[str]:

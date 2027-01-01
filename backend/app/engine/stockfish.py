@@ -1,6 +1,7 @@
 """Stockfish UCI adapter backed by python-chess."""
 
 import logging
+import time
 from dataclasses import dataclass
 from threading import Event, Lock, Thread
 
@@ -9,7 +10,9 @@ import chess.engine
 
 logger = logging.getLogger(__name__)
 
-_CANCEL_POLL_SECONDS = 0.05
+_WATCH_POLL_SECONDS = 0.05
+# How long a search may take to end after it was told to stop or ran out of time.
+_STOP_GRACE_SECONDS = 5.0
 
 
 class EngineUnavailableError(RuntimeError):
@@ -36,10 +39,11 @@ class EngineLine:
 class StockfishEngine:
     """Thread-safe wrapper around a persistent Stockfish UCI process."""
 
-    def __init__(self, path: str, threads: int = 2, hash_mb: int = 128) -> None:
+    def __init__(self, path: str, threads: int = 2, hash_mb: int = 128, timeout: float = 60.0) -> None:
         self._path = path
         self._threads = threads
         self._hash_mb = hash_mb
+        self._timeout = timeout
         self._engine: chess.engine.SimpleEngine | None = None
         self._lock = Lock()
         self._closed = False
@@ -83,9 +87,10 @@ class StockfishEngine:
                 return
             try:
                 self._engine.quit()
-            except chess.engine.EngineError:
+            except (chess.engine.EngineError, TimeoutError):
                 pass
             finally:
+                self._engine.close()
                 self._engine = None
 
     def analyze(
@@ -101,8 +106,10 @@ class StockfishEngine:
         in checkmate, ``score_mate`` is ``0`` and ``best_move`` is ``None``; the
         caller can inspect ``board.turn`` to determine which side is checkmated.
 
-        If the process is down it is launched on demand, and a crash during the
-        search is retried once on a fresh process.
+        If the process is down it is launched on demand. If it crashes or stops
+        responding during the search, the search is retried once on a fresh process.
+
+        A search that reaches the configured timeout returns the depth it got to.
 
         Setting ``cancel_event`` stops a running search, or skips one still waiting
         for the engine, and raises ``AnalysisCancelledError``.
@@ -165,14 +172,20 @@ class StockfishEngine:
         _raise_if_cancelled(cancel_event)
         engine = self._ensure_running()
         try:
-            analysis = engine.analysis(board, chess.engine.Limit(depth=depth), multipv=multipv)
-            _wait_for_analysis(analysis, cancel_event)
+            limit = chess.engine.Limit(depth=depth, time=self._timeout)
+            analysis = engine.analysis(board, limit, multipv=multipv)
+            _wait_for_analysis(engine, analysis, self._timeout, cancel_event)
             _raise_if_cancelled(cancel_event)
             return analysis.multipv
         except chess.engine.EngineTerminatedError:
             self._engine = None
             engine.close()
             raise
+        except TimeoutError as exc:
+            # The process did not even start the search.
+            self._engine = None
+            engine.close()
+            raise chess.engine.EngineTerminatedError("Stockfish stopped responding.") from exc
         except chess.engine.EngineError as exc:
             raise EngineUnavailableError(
                 f"Stockfish failed to analyze the position: {exc}"
@@ -185,22 +198,32 @@ def _raise_if_cancelled(cancel_event: Event | None) -> None:
 
 
 def _wait_for_analysis(
-    analysis: chess.engine.SimpleAnalysisResult, cancel_event: Event | None
+    engine: chess.engine.SimpleEngine,
+    analysis: chess.engine.SimpleAnalysisResult,
+    timeout: float,
+    cancel_event: Event | None,
 ) -> None:
-    """Block until the search ends, stopping it early once ``cancel_event`` is set."""
-    if cancel_event is None:
-        analysis.wait()
-        return
+    """Block until the search ends, stopping it early once ``cancel_event`` is set.
 
+    Stockfish enforces ``timeout`` itself, so a search still running well past it means the
+    process hangs. It is then killed, which ends the wait with ``EngineTerminatedError``.
+    """
     finished = Event()
 
-    def stop_when_cancelled() -> None:
-        while not finished.wait(_CANCEL_POLL_SECONDS):
-            if cancel_event.is_set():
+    def watch() -> None:
+        deadline = time.monotonic() + timeout + _STOP_GRACE_SECONDS
+        stopped = False
+        while not finished.wait(_WATCH_POLL_SECONDS):
+            if not stopped and cancel_event is not None and cancel_event.is_set():
                 analysis.stop()
+                stopped = True
+                deadline = min(deadline, time.monotonic() + _STOP_GRACE_SECONDS)
+            if time.monotonic() >= deadline:
+                logger.warning("Stockfish stopped responding; killing it.")
+                engine.protocol.loop.call_soon_threadsafe(engine.transport.kill)
                 return
 
-    watcher = Thread(target=stop_when_cancelled, daemon=True)
+    watcher = Thread(target=watch, daemon=True)
     watcher.start()
     try:
         analysis.wait()

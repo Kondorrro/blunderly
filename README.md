@@ -93,6 +93,7 @@ The backend reads these settings from `.env` or from environment variables:
 | `STOCKFISH_THREADS` | `2` | Number of engine threads |
 | `STOCKFISH_HASH_MB` | `128` | Engine hash table size in MB |
 | `STOCKFISH_DEPTH` | `18` | Search depth for `/api/analyze` requests that do not set one |
+| `STOCKFISH_TIMEOUT_SECONDS` | `60` | Time limit for analyzing one position; a slower search returns the depth it reached |
 | `DATABASE_PATH` | `data/blunderly.db` in the project root | SQLite file with saved games |
 | `CORS_ORIGINS` | `http://localhost:5180` | Comma-separated origins allowed to call the API directly |
 
@@ -130,7 +131,7 @@ cd frontend
 npm run dev
 ```
 
-If Stockfish crashes, the backend restarts it automatically.
+If Stockfish crashes or stops responding, the backend restarts it automatically.
 
 ### Saved games
 
