@@ -1,10 +1,13 @@
 """Stockfish UCI adapter backed by python-chess."""
 
+import logging
 from dataclasses import dataclass
 from threading import Lock
 
 import chess
 import chess.engine
+
+logger = logging.getLogger(__name__)
 
 
 class EngineUnavailableError(RuntimeError):
@@ -33,6 +36,7 @@ class StockfishEngine:
         self._hash_mb = hash_mb
         self._engine: chess.engine.SimpleEngine | None = None
         self._lock = Lock()
+        self._closed = False
 
     @property
     def is_running(self) -> bool:
@@ -42,20 +46,33 @@ class StockfishEngine:
     def start(self) -> None:
         """Launch the Stockfish process and apply configured UCI options."""
         with self._lock:
-            if self._engine is not None:
-                return
-            try:
-                engine = chess.engine.SimpleEngine.popen_uci(self._path)
-                engine.configure({"Threads": self._threads, "Hash": self._hash_mb})
-            except (OSError, chess.engine.EngineError) as exc:
-                raise EngineUnavailableError(
-                    f"Failed to start Stockfish at '{self._path}': {exc}"
-                ) from exc
-            self._engine = engine
+            self._closed = False
+            self._ensure_running()
+
+    def _ensure_running(self) -> chess.engine.SimpleEngine:
+        """Return the active process, launching it if needed. The caller must hold the lock."""
+        if self._closed:
+            raise EngineUnavailableError("Stockfish engine is shut down.")
+        if self._engine is not None:
+            return self._engine
+
+        engine: chess.engine.SimpleEngine | None = None
+        try:
+            engine = chess.engine.SimpleEngine.popen_uci(self._path)
+            engine.configure({"Threads": self._threads, "Hash": self._hash_mb})
+        except (OSError, chess.engine.EngineError) as exc:
+            if engine is not None:
+                engine.close()
+            raise EngineUnavailableError(
+                f"Failed to start Stockfish at '{self._path}': {exc}"
+            ) from exc
+        self._engine = engine
+        return engine
 
     def close(self) -> None:
-        """Terminate the running Stockfish process if active."""
+        """Terminate the Stockfish process and prevent automatic restarts."""
         with self._lock:
+            self._closed = True
             if self._engine is None:
                 return
             try:
@@ -71,6 +88,9 @@ class StockfishEngine:
         Scores are normalized from White's perspective. When the board is already
         in checkmate, ``score_mate`` is ``0`` and ``best_move`` is ``None``; the
         caller can inspect ``board.turn`` to determine which side is checkmated.
+
+        If the process is down it is launched on demand, and a crash during the
+        search is retried once on a fresh process.
         """
         if board.is_game_over():
             if board.is_checkmate():
@@ -92,19 +112,17 @@ class StockfishEngine:
             ]
 
         with self._lock:
-            if self._engine is None:
-                raise EngineUnavailableError("Stockfish engine is not running.")
             try:
-                raw_info = self._engine.analyse(
-                    board,
-                    chess.engine.Limit(depth=depth),
-                    multipv=multipv,
-                )
-            except chess.engine.EngineTerminatedError as exc:
-                self._engine = None
-                raise EngineUnavailableError("Stockfish process terminated unexpectedly.") from exc
+                infos = self._search(board, depth, multipv)
+            except chess.engine.EngineTerminatedError:
+                logger.warning("Stockfish terminated unexpectedly; restarting it.")
+                try:
+                    infos = self._search(board, depth, multipv)
+                except chess.engine.EngineTerminatedError as exc:
+                    raise EngineUnavailableError(
+                        "Stockfish process terminated unexpectedly."
+                    ) from exc
 
-        infos = raw_info if isinstance(raw_info, list) else [raw_info]
         lines: list[EngineLine] = []
         for idx, info in enumerate(infos, start=1):
             pv = info.get("pv", [])
@@ -124,6 +142,18 @@ class StockfishEngine:
                 )
             )
         return lines
+
+    def _search(
+        self, board: chess.Board, depth: int, multipv: int
+    ) -> list[chess.engine.InfoDict]:
+        """Run one search, discarding the process if it dies. The caller must hold the lock."""
+        engine = self._ensure_running()
+        try:
+            return engine.analyse(board, chess.engine.Limit(depth=depth), multipv=multipv)
+        except chess.engine.EngineTerminatedError:
+            self._engine = None
+            engine.close()
+            raise
 
 
 def _pv_to_san(board: chess.Board, pv: list[chess.Move]) -> list[str]:
